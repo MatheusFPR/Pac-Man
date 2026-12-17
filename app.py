@@ -21,7 +21,7 @@ st.markdown(
 
 st.title("🧱 Mundo Aberto de Blocos 3D")
 st.caption(
-    "Clique na tela para travar o mouse e olhar | WASD/Setas para andar | Espaço para pular | "
+    "Clique no cenário para travar o mouse e olhar | WASD/Setas para andar | Espaço para pular | "
     "Botão esquerdo: bater ou segurar para quebrar bloco | Botão direito: interagir ou colocar bloco"
 )
 
@@ -113,28 +113,6 @@ GAME_HTML = """
       height: 100%;
       background: #4ade80;
     }
-    #pause-overlay {
-      position: absolute;
-      inset: 0;
-      background: rgba(9, 13, 22, 0.75);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 12px;
-      z-index: 20;
-      cursor: pointer;
-    }
-    #pause-overlay button {
-      background: #22c55e;
-      color: #052e16;
-      border: none;
-      padding: 12px 24px;
-      border-radius: 8px;
-      font-weight: 700;
-      font-size: 15px;
-      cursor: pointer;
-    }
   </style>
 </head>
 <body>
@@ -144,14 +122,10 @@ GAME_HTML = """
     <div id="hud">
       <div><strong>Alvo:</strong> <span id="target-label">Nenhum</span></div>
       <div><strong>Interações:</strong> <span id="interact-count">0</span></div>
-      <div><strong>Mobs:</strong> Porco, Galinha, Vaca (com rosto)</div>
+      <div><strong>Mobs:</strong> Porco, Galinha, Vaca</div>
+      <div><strong>Ambiente:</strong> Mundo aberto com árvores</div>
     </div>
     <div id="status-banner"></div>
-    <div id="pause-overlay">
-      <h2>Clique para explorar o mundo aberto</h2>
-      <p style="color:#cbd5e1;font-size:14px;">Mouse olha ao redor • Botão esquerdo bate/quebra • Botão direito interage/coloca bloco</p>
-      <button id="start-btn" type="button">Entrar no Mundo</button>
-    </div>
   </div>
 
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
@@ -162,12 +136,10 @@ GAME_HTML = """
     const statusBanner = document.getElementById("status-banner");
     const breakBarWrap = document.getElementById("break-bar-wrap");
     const breakBar = document.getElementById("break-bar");
-    const pauseOverlay = document.getElementById("pause-overlay");
-    const startBtn = document.getElementById("start-btn");
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x7dd3fc);
-    scene.fog = new THREE.FogExp2(0x7dd3fc, 0.016);
+    scene.fog = new THREE.FogExp2(0x7dd3fc, 0.015);
 
     const camera = new THREE.PerspectiveCamera(
       75,
@@ -196,13 +168,13 @@ GAME_HTML = """
       grass: new THREE.MeshLambertMaterial({ color: 0x22c55e }),
       dirt: new THREE.MeshLambertMaterial({ color: 0x854d0e }),
       stone: new THREE.MeshLambertMaterial({ color: 0x64748b }),
-      wood: new THREE.MeshLambertMaterial({ color: 0xa16207 }),
+      wood: new THREE.MeshLambertMaterial({ color: 0x92400e }),
+      leaves: new THREE.MeshLambertMaterial({ color: 0x15803d }),
       chest: new THREE.MeshLambertMaterial({ color: 0xd97706 }),
       lever: new THREE.MeshLambertMaterial({ color: 0xef4444 })
     };
 
     const blocks = [];
-    const mobs = [];
 
     function terrainHeight(x, z) {
       return Math.round(
@@ -219,13 +191,35 @@ GAME_HTML = """
       mesh.userData = {
         isBlock: true,
         type,
-        hp: type === "stone" ? 1.2 : 0.65,
+        hp: type === "stone" ? 1.2 : type === "wood" ? 0.9 : 0.65,
         interactiveKind,
         toggled: false
       };
       scene.add(mesh);
       blocks.push(mesh);
       return mesh;
+    }
+
+    // Criação de árvore em blocos (tronco + copa de folhas)
+    function addTree(tx, tz) {
+      const baseY = terrainHeight(tx, tz);
+      const trunkHeight = 4;
+
+      for (let y = 1; y <= trunkHeight; y++) {
+        addBlock(tx, baseY + y, tz, "wood");
+      }
+
+      const canopyStartY = baseY + trunkHeight - 1;
+      for (let dy = 0; dy <= 2; dy++) {
+        const radius = dy === 2 ? 1 : 2;
+        for (let dx = -radius; dx <= radius; dx++) {
+          for (let dz = -radius; dz <= radius; dz++) {
+            if (dy === 2 && Math.abs(dx) === 1 && Math.abs(dz) === 1) continue;
+            if (dx === 0 && dz === 0 && dy < 2) continue;
+            addBlock(tx + dx, canopyStartY + dy, tz + dz, "leaves");
+          }
+        }
+      }
     }
 
     // Mundo aberto amplo de 56x56 blocos com colinas suaves
@@ -235,6 +229,16 @@ GAME_HTML = """
         const h = terrainHeight(x, z);
         addBlock(x, h, z, "grass");
       }
+    }
+
+    // Árvores espalhadas pelo mundo aberto (deixando clareira central livre)
+    const treeCoords = [
+      [8, 6], [-9, 5], [11, -7], [-10, -8], [15, 2], [-15, -1],
+      [5, -14], [-6, 13], [18, 12], [-17, 14], [14, -18], [-14, -16],
+      [21, -4], [-21, 4], [0, -20], [2, 20]
+    ];
+    for (const [tx, tz] of treeCoords) {
+      addTree(tx, tz);
     }
 
     // Posiciona jogador em área aberta olhando para frente
@@ -247,6 +251,8 @@ GAME_HTML = """
     addBlock(6, terrainHeight(6, 1) + 1, 1, "stone");
     addBlock(2, terrainHeight(2, -3) + 1, -3, "chest", "chest");
     addBlock(-3, terrainHeight(-3, -4) + 1, -4, "lever", "lever");
+
+    const mobs = [];
 
     // Criação dos animais com rosto detalhado e traços característicos
     function createMob(kind, customPos = null) {
@@ -279,13 +285,11 @@ GAME_HTML = """
       const combMat = new THREE.MeshLambertMaterial({ color: 0xef4444 });
       const hornMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
 
-      // Corpo
       const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bodyMat);
       body.position.y = h * 0.72;
       body.castShadow = true;
       group.add(body);
 
-      // Manchas na vaca
       if (kind === "vaca") {
         const spot1 = new THREE.Mesh(new THREE.BoxGeometry(w * 0.35, h * 0.45, d * 0.35), whiteMat);
         spot1.position.set(w * 0.34, h * 0.82, -d * 0.1);
@@ -296,7 +300,6 @@ GAME_HTML = """
         group.add(spot2);
       }
 
-      // Cabeça (no eixo +Z, que é a frente do modelo)
       const headSize = kind === "galinha" ? 0.36 : w * 0.68;
       const headY = h * 1.18;
       const headZ = d * 0.5 + headSize * 0.35;
@@ -306,7 +309,6 @@ GAME_HTML = """
       head.castShadow = true;
       group.add(head);
 
-      // Olhos (esclera branca + pupila escura) na frente da cabeça
       const eyeSize = Math.max(0.06, headSize * 0.18);
       const pupilSize = eyeSize * 0.65;
       const eyeX = headSize * 0.28;
@@ -323,9 +325,7 @@ GAME_HTML = """
         group.add(pupil);
       }
 
-      // Detalhes específicos da cara de cada animal
       if (kind === "porco") {
-        // Focinho rosado com narinas
         const snout = new THREE.Mesh(new THREE.BoxGeometry(headSize * 0.55, headSize * 0.38, 0.14), snoutMat);
         snout.position.set(0, headY - headSize * 0.14, headZ + headSize * 0.5 + 0.05);
         group.add(snout);
@@ -336,14 +336,12 @@ GAME_HTML = """
           group.add(nostril);
         }
 
-        // Orelhas
         for (const side of [-1, 1]) {
           const ear = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.12), bodyMat);
           ear.position.set(side * headSize * 0.42, headY + headSize * 0.52, headZ - 0.02);
           group.add(ear);
         }
       } else if (kind === "galinha") {
-        // Bico amarelo e crista vermelha
         const beak = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.14), beakMat);
         beak.position.set(0, headY - 0.04, headZ + headSize * 0.5 + 0.06);
         group.add(beak);
@@ -352,7 +350,6 @@ GAME_HTML = """
         comb.position.set(0, headY + headSize * 0.54, headZ);
         group.add(comb);
       } else if (kind === "vaca") {
-        // Focinho claro + chifres + orelhas
         const muzzle = new THREE.Mesh(new THREE.BoxGeometry(headSize * 0.72, headSize * 0.34, 0.12), whiteMat);
         muzzle.position.set(0, headY - headSize * 0.22, headZ + headSize * 0.5 + 0.05);
         group.add(muzzle);
@@ -364,7 +361,6 @@ GAME_HTML = """
         }
       }
 
-      // 4 pernas
       const legGeo = new THREE.BoxGeometry(w * 0.2, h * 0.46, w * 0.2);
       const legOffsets = [
         [-w * 0.3, h * 0.23, d * 0.32],
@@ -402,34 +398,19 @@ GAME_HTML = """
       mobs.push(group);
     }
 
-    // Coloca animais próximos ao spawn para você vê-los logo de cara
     createMob("porco", { x: 2.5, z: 2.5 });
     createMob("galinha", { x: -2.2, z: 3.0 });
     createMob("vaca", { x: 0.2, z: 1.2 });
 
-    // E mais animais espalhados pelo mundo aberto
     for (let i = 0; i < 3; i++) createMob("porco");
     for (let i = 0; i < 3; i++) createMob("galinha");
     for (let i = 0; i < 3; i++) createMob("vaca");
 
-    // Controle de câmera em primeira pessoa pelo mouse
     let yaw = 0;
     let pitch = -0.04;
     const euler = new THREE.Euler(0, 0, 0, "YXZ");
     euler.set(pitch, yaw, 0, "YXZ");
     camera.quaternion.setFromEuler(euler);
-
-    function lockPointer() {
-      renderer.domElement.requestPointerLock?.();
-    }
-
-    startBtn.addEventListener("click", lockPointer);
-    pauseOverlay.addEventListener("click", lockPointer);
-
-    document.addEventListener("pointerlockchange", () => {
-      const locked = document.pointerLockElement === renderer.domElement;
-      pauseOverlay.style.display = locked ? "none" : "flex";
-    });
 
     document.addEventListener("mousemove", (e) => {
       if (document.pointerLockElement !== renderer.domElement) return;
@@ -542,7 +523,9 @@ GAME_HTML = """
     }
 
     renderer.domElement.addEventListener("mousedown", (e) => {
-      if (document.pointerLockElement !== renderer.domElement) return;
+      if (document.pointerLockElement !== renderer.domElement) {
+        renderer.domElement.requestPointerLock?.();
+      }
       if (e.button === 0) {
         leftMouseDown = true;
         swingHit();
