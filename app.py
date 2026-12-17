@@ -22,7 +22,7 @@ st.markdown(
 st.title("🧱 Mundo Aberto de Blocos 3D")
 st.caption(
     "Clique para travar o mouse (ou mova sobre a tela) | WASD/Setas: andar/nadar | Espaço: pular/subir | "
-    "1-6/Scroll: trocar item | 0 ou X: desequipar | E: inventário/craft | Botão direito na Bancada: 3x3"
+    "1-9/Scroll: trocar item | 0 ou X: desequipar | E: inventário/craft | Botão direito na Bancada: 3x3"
 )
 
 GAME_HTML = """
@@ -110,7 +110,7 @@ GAME_HTML = """
     }
     #status-banner {
       position: absolute;
-      bottom: 136px;
+      bottom: 148px;
       left: 50%;
       transform: translateX(-50%);
       background: rgba(15, 23, 42, 0.9);
@@ -153,27 +153,28 @@ GAME_HTML = """
       display: flex;
       flex-direction: column;
       align-items: stretch;
-      gap: 6px;
+      gap: 4px;
       z-index: 15;
     }
     #oxygen-wrap {
       display: none;
       align-items: center;
       gap: 8px;
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid rgba(56, 189, 248, 0.45);
-      padding: 5px 10px;
-      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      padding: 4px 10px;
+      border-radius: 6px;
       font-size: 11px;
       font-weight: 700;
       color: #7dd3fc;
+      margin-bottom: 2px;
     }
     #oxygen-wrap.active { display: flex; }
     #oxygen-track {
       flex: 1;
-      height: 8px;
+      height: 7px;
       background: rgba(15, 23, 42, 0.95);
-      border-radius: 999px;
+      border-radius: 4px;
       overflow: hidden;
       border: 1px solid rgba(148, 163, 184, 0.25);
     }
@@ -187,112 +188,135 @@ GAME_HTML = """
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 0 4px;
+      padding: 0 2px;
       pointer-events: none;
     }
     .vital-bar {
       display: flex;
       align-items: center;
-      gap: 3px;
-      background: rgba(15, 23, 42, 0.65);
-      padding: 3px 6px;
-      border-radius: 6px;
-      border: 1px solid rgba(148, 163, 184, 0.2);
+      gap: 2px;
     }
     .pixel-icon {
-      width: 16px;
-      height: 16px;
+      width: 18px;
+      height: 18px;
       image-rendering: pixelated;
       display: block;
+    }
+    #xp-bar-outer {
+      width: 100%;
+      height: 10px;
+      background: #1b2418;
+      border: 2px solid #090d0a;
+      box-shadow: inset 0 0 0 1px #3a4a33;
+      position: relative;
+      overflow: hidden;
+    }
+    #xp-bar-inner {
+      width: 28%;
+      height: 100%;
+      background: repeating-linear-gradient(
+        90deg,
+        #65c41a 0px,
+        #65c41a 10px,
+        #52a812 10px,
+        #52a812 12px
+      );
+      border-top: 2px solid #9be845;
+      transition: width 0.2s ease;
     }
     #hotbar-wrap {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
     #hotbar {
       display: flex;
-      gap: 8px;
-      background: rgba(15, 23, 42, 0.88);
-      border: 1px solid rgba(148, 163, 184, 0.3);
-      padding: 8px 10px;
-      border-radius: 12px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      gap: 0;
+      background: #7c7c7c;
+      border: 3px solid #141414;
+      box-shadow: inset 2px 2px 0 #a8a8a8, inset -2px -2px 0 #4d4d4d, 0 8px 24px rgba(0, 0, 0, 0.55);
     }
     #open-inv-btn {
-      height: 74px;
-      padding: 0 14px;
-      border-radius: 12px;
+      height: 58px;
+      padding: 0 12px;
+      border-radius: 6px;
       border: 2px solid #475569;
-      background: rgba(15, 23, 42, 0.9);
+      background: rgba(15, 23, 42, 0.92);
       color: #f8fafc;
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 700;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 4px;
+      gap: 2px;
       cursor: pointer;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
       transition: transform 0.1s ease, border-color 0.12s ease, background 0.12s ease;
     }
     #open-inv-btn:hover {
       border-color: #4ade80;
-      background: rgba(30, 41, 59, 0.95);
+      background: rgba(30, 41, 59, 0.96);
       transform: translateY(-2px);
     }
     .slot {
       position: relative;
-      width: 58px;
-      height: 58px;
-      border-radius: 8px;
-      background: rgba(30, 41, 59, 0.85);
-      border: 2px solid #334155;
+      width: 52px;
+      height: 52px;
+      background: #8b8b8b;
+      border-top: 3px solid #373737;
+      border-left: 3px solid #373737;
+      border-right: 3px solid #c6c6c6;
+      border-bottom: 3px solid #c6c6c6;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      transition: transform 0.1s ease, border-color 0.12s ease, background 0.12s ease;
+      transition: transform 0.08s ease;
     }
-    .slot:hover { border-color: #94a3b8; }
+    .slot:hover { filter: brightness(1.06); }
     .slot.active {
-      border-color: #4ade80;
-      background: rgba(34, 197, 94, 0.2);
-      transform: translateY(-3px);
+      z-index: 2;
+      transform: scale(1.05);
+      background: #9e9e9e;
+      border: 3px solid #ffffff;
+      box-shadow: inset 0 0 0 2px #d4d4d4, 0 0 10px rgba(255, 255, 255, 0.45);
     }
     .slot-key {
       position: absolute;
-      top: 3px;
-      left: 5px;
-      font-size: 10px;
-      font-weight: 700;
-      color: #94a3b8;
+      top: 2px;
+      left: 4px;
+      font-size: 9px;
+      font-weight: 800;
+      color: #e2e8f0;
+      text-shadow: 1px 1px 0 #1e1e1e;
     }
     .slot-count {
       position: absolute;
       bottom: 2px;
-      right: 5px;
+      right: 4px;
       font-size: 10px;
-      font-weight: 800;
-      color: #f8fafc;
-      text-shadow: 0 1px 2px #000;
+      font-weight: 900;
+      color: #ffffff;
+      text-shadow: 1px 1px 0 #111827;
     }
     .slot-swatch {
-      width: 24px;
-      height: 24px;
-      border-radius: 4px;
-      border: 1px solid rgba(255, 255, 255, 0.35);
+      width: 22px;
+      height: 22px;
+      border-radius: 2px;
+      border: 1px solid rgba(15, 23, 42, 0.65);
+      box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.4);
       margin-top: 2px;
     }
     .slot-name {
-      font-size: 9px;
-      color: #e2e8f0;
-      margin-top: 2px;
-      font-weight: 600;
+      font-size: 8px;
+      color: #ffffff;
+      text-shadow: 1px 1px 0 #1e293b;
+      margin-top: 1px;
+      font-weight: 700;
       text-align: center;
-      max-width: 54px;
+      max-width: 48px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -614,11 +638,14 @@ GAME_HTML = """
         <div id="hearts-bar" class="vital-bar" title="Vida (10 corações)"></div>
         <div id="hunger-bar" class="vital-bar" title="Fome"></div>
       </div>
+      <div id="xp-bar-outer" title="Barra de progresso">
+        <div id="xp-bar-inner"></div>
+      </div>
       <div id="hotbar-wrap">
         <div id="hotbar"></div>
         <button id="open-inv-btn" type="button" title="Abrir Inventário e Craft (E)">
-          <span style="font-size:20px;">🎒</span>
-          <span>Inventário</span>
+          <span style="font-size:18px;">🎒</span>
+          <span>Inv</span>
         </button>
       </div>
     </div>
@@ -758,6 +785,7 @@ GAME_HTML = """
     const hotbarEl = document.getElementById("hotbar");
     const heartsBar = document.getElementById("hearts-bar");
     const hungerBar = document.getElementById("hunger-bar");
+    const xpBarInner = document.getElementById("xp-bar-inner");
     const openInvBtn = document.getElementById("open-inv-btn");
     const openSettingsBtn = document.getElementById("open-settings-btn");
     const settingsOverlay = document.getElementById("settings-overlay");
@@ -790,6 +818,7 @@ GAME_HTML = """
     let health = 20;
     let hunger = 20;
     let hungerDrainAccum = 0;
+    let xpProgress = 0.28;
     let isDead = false;
 
     const MAX_OXYGEN = 100;
@@ -894,6 +923,7 @@ GAME_HTML = """
         const st = val >= 2 ? "full" : val === 1 ? "half" : "empty";
         hungerBar.appendChild(makeHungerCanvas(st));
       }
+      xpBarInner.style.width = `${Math.max(0, Math.min(100, xpProgress * 100))}%`;
     }
 
     function updateOxygenUI(submerged) {
@@ -930,7 +960,7 @@ GAME_HTML = """
         inventory[key] = 0;
       }
       craftGrid = new Array(use3x3Grid ? 9 : 4).fill(null);
-      hotbarIds = [null, null, null, null, null, null];
+      hotbarIds = [null, null, null, null, null, null, null, null, null];
       selectedSlot = -1;
     }
 
@@ -941,6 +971,7 @@ GAME_HTML = """
       health = 20;
       hunger = 20;
       hungerDrainAccum = 0;
+      xpProgress = 0.0;
       oxygen = MAX_OXYGEN;
       drownDamageAccum = 0;
       velY = 0;
@@ -1012,7 +1043,7 @@ GAME_HTML = """
       iron_shovel: 0
     };
 
-    let hotbarIds = ["dirt", "wood", "stone", "crafting_table", "chest", "lever"];
+    let hotbarIds = ["dirt", "wood", "stone", "crafting_table", "chest", "lever", null, null, null];
     let selectedSlot = 0;
     let inventoryOpen = false;
     let settingsOpen = false;
@@ -1480,7 +1511,6 @@ GAME_HTML = """
         } else {
           slot.innerHTML = `
             <span class="slot-key">${idx + 1}</span>
-            <span class="slot-name" style="color:#64748b;">Vazio</span>
           `;
         }
         slot.addEventListener("mousedown", (e) => {
@@ -1623,6 +1653,8 @@ GAME_HTML = """
       if (!match) return;
       craftGrid = new Array(use3x3Grid ? 9 : 4).fill(null);
       inventory[match.id] = (inventory[match.id] ?? 0) + match.qty;
+      xpProgress = Math.min(1, xpProgress + 0.14);
+      renderVitals();
       if (!hotbarIds.includes(match.id)) {
         const targetIdx = selectedSlot === -1 ? 0 : selectedSlot;
         hotbarIds[targetIdx] = match.id;
@@ -2108,6 +2140,8 @@ GAME_HTML = """
 
         if (dist < 1.65) {
           inventory[drop.type] = (inventory[drop.type] ?? 0) + 1;
+          xpProgress = Math.min(1, xpProgress + 0.05);
+          renderVitals();
           if (selectedSlot === -1) {
             const emptySlot = hotbarIds.findIndex((id) => !id);
             const targetSlot = emptySlot !== -1 ? emptySlot : 0;
@@ -2492,6 +2526,8 @@ GAME_HTML = """
         mob.position.z += forward.z * 0.55;
 
         if (mob.userData.hp <= 0) {
+          xpProgress = Math.min(1, xpProgress + 0.22);
+          renderVitals();
           showStatus(`Você derrotou um(a) ${mob.userData.kind}!`);
           scene.remove(mob);
           const idx = mobs.indexOf(mob);
