@@ -22,7 +22,7 @@ st.markdown(
 st.title("🧱 Mundo Aberto de Blocos 3D")
 st.caption(
     "Clique para travar o mouse (ou arraste) | WASD/Setas: andar | Espaço: pular | "
-    "Botão Mochila / E / I: inventário | 1-6/Scroll: trocar item | Esq: bater/quebrar | Dir: colocar/interagir"
+    "1-6/Scroll: trocar item | 0 ou X: desequipar | Botão Mochila / E / I: inventário"
 )
 
 GAME_HTML = """
@@ -79,7 +79,7 @@ GAME_HTML = """
     }
     #status-banner {
       position: absolute;
-      bottom: 88px;
+      bottom: 118px;
       left: 50%;
       transform: translateX(-50%);
       background: rgba(15, 23, 42, 0.9);
@@ -114,15 +114,44 @@ GAME_HTML = """
       height: 100%;
       background: #4ade80;
     }
-    #hotbar-wrap {
+    /* Área inferior: Vida + Fome acima da Hotbar */
+    #bottom-ui {
       position: absolute;
       bottom: 14px;
       left: 50%;
       transform: translateX(-50%);
       display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      z-index: 15;
+    }
+    #vitals-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0 4px;
+      pointer-events: none;
+    }
+    .vital-bar {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      background: rgba(15, 23, 42, 0.65);
+      padding: 3px 6px;
+      border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+    }
+    .pixel-icon {
+      width: 16px;
+      height: 16px;
+      image-rendering: pixelated;
+      display: block;
+    }
+    #hotbar-wrap {
+      display: flex;
       align-items: center;
       gap: 10px;
-      z-index: 15;
     }
     #hotbar {
       display: flex;
@@ -206,7 +235,7 @@ GAME_HTML = """
       margin-top: 2px;
       font-weight: 600;
     }
-    /* Inventário (botão ou E/I) */
+    /* Inventário */
     #inventory-overlay {
       position: absolute;
       inset: 0;
@@ -233,10 +262,7 @@ GAME_HTML = """
       align-items: center;
       margin-bottom: 12px;
     }
-    #inventory-header h3 {
-      font-size: 16px;
-      color: #f8fafc;
-    }
+    #inventory-header h3 { font-size: 16px; color: #f8fafc; }
     #close-inv-btn {
       background: #334155;
       color: #f8fafc;
@@ -245,6 +271,22 @@ GAME_HTML = """
       padding: 4px 10px;
       cursor: pointer;
       font-weight: 700;
+    }
+    #unequip-btn {
+      width: 100%;
+      margin-bottom: 12px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid #64748b;
+      background: #0f172a;
+      color: #f8fafc;
+      font-weight: 700;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    #unequip-btn:hover {
+      border-color: #facc15;
+      color: #fde047;
     }
     #inventory-grid {
       display: grid;
@@ -278,18 +320,24 @@ GAME_HTML = """
     <div id="break-bar-wrap"><div id="break-bar"></div></div>
     <div id="hud">
       <div><strong>Alvo:</strong> <span id="target-label">Nenhum</span></div>
-      <div><strong>Item ativo:</strong> <span id="active-item-label">Terra</span></div>
+      <div><strong>Na mão:</strong> <span id="active-item-label">Terra</span></div>
+      <div><strong>Desequipar:</strong> tecla <strong>0</strong> / <strong>X</strong> ou clique no slot ativo</div>
       <div><strong>Inventário:</strong> botão <strong>🎒</strong> ou tecla <strong>E</strong></div>
-      <div><strong>Mobs:</strong> Porco, Galinha, Vaca</div>
     </div>
     <div id="status-banner"></div>
 
-    <div id="hotbar-wrap">
-      <div id="hotbar"></div>
-      <button id="open-inv-btn" type="button" title="Abrir Inventário (E)">
-        <span style="font-size:20px;">🎒</span>
-        <span>Inventário</span>
-      </button>
+    <div id="bottom-ui">
+      <div id="vitals-row">
+        <div id="hearts-bar" class="vital-bar" title="Vida (10 corações)"></div>
+        <div id="hunger-bar" class="vital-bar" title="Fome"></div>
+      </div>
+      <div id="hotbar-wrap">
+        <div id="hotbar"></div>
+        <button id="open-inv-btn" type="button" title="Abrir Inventário (E)">
+          <span style="font-size:20px;">🎒</span>
+          <span>Inventário</span>
+        </button>
+      </div>
     </div>
 
     <div id="inventory-overlay">
@@ -298,6 +346,7 @@ GAME_HTML = """
           <h3>🎒 Inventário</h3>
           <button id="close-inv-btn" type="button">Fechar (E)</button>
         </div>
+        <button id="unequip-btn" type="button">✋ Mão Vazia (Desequipar item — tecla 0 / X)</button>
         <div id="inventory-grid"></div>
         <div class="inv-hint">Clique em um item para equipar na barra inferior e segurar na mão</div>
       </div>
@@ -313,10 +362,131 @@ GAME_HTML = """
     const breakBarWrap = document.getElementById("break-bar-wrap");
     const breakBar = document.getElementById("break-bar");
     const hotbarEl = document.getElementById("hotbar");
+    const heartsBar = document.getElementById("hearts-bar");
+    const hungerBar = document.getElementById("hunger-bar");
     const openInvBtn = document.getElementById("open-inv-btn");
+    const unequipBtn = document.getElementById("unequip-btn");
     const inventoryOverlay = document.getElementById("inventory-overlay");
     const inventoryGrid = document.getElementById("inventory-grid");
     const closeInvBtn = document.getElementById("close-inv-btn");
+
+    // Estado de Vida e Fome (0 a 20, onde 2 = 1 ícone cheio)
+    const MAX_HEALTH = 20;
+    const MAX_HUNGER = 20;
+    let health = 20;
+    let hunger = 20;
+    let hungerDrainAccum = 0;
+
+    function makeHeartCanvas(state) {
+      // state: "full" | "half" | "empty"
+      const c = document.createElement("canvas");
+      c.width = 9;
+      c.height = 9;
+      c.className = "pixel-icon";
+      const ctx = c.getContext("2d");
+
+      const shape = [
+        "011001100",
+        "111111110",
+        "111111110",
+        "111111110",
+        "011111100",
+        "001111000",
+        "000110000",
+        "000000000"
+      ];
+
+      // Contorno escuro
+      ctx.fillStyle = "#111827";
+      for (let y = 0; y < shape.length; y++) {
+        for (let x = 0; x < 8; x++) {
+          if (shape[y][x] === "1") {
+            ctx.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+
+      // Preenchimento interno
+      for (let y = 1; y < 6; y++) {
+        for (let x = 1; x < 7; x++) {
+          if (shape[y][x] !== "1") continue;
+          const isInner = (
+            shape[y - 1]?.[x] === "1" &&
+            shape[y + 1]?.[x] === "1" &&
+            shape[y][x - 1] === "1" &&
+            shape[y][x + 1] === "1"
+          );
+          if (!isInner) continue;
+
+          if (state === "full" || (state === "half" && x <= 3)) {
+            ctx.fillStyle = (x === 2 && y === 2) ? "#fca5a5" : "#ef4444";
+          } else {
+            ctx.fillStyle = "#334155";
+          }
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      return c;
+    }
+
+    function makeHungerCanvas(state) {
+      // Ícone quadriculado de coxa de carne (estilo Minecraft)
+      const c = document.createElement("canvas");
+      c.width = 9;
+      c.height = 9;
+      c.className = "pixel-icon";
+      const ctx = c.getContext("2d");
+
+      const map = [
+        "000011100",
+        "000122210",
+        "001223210",
+        "001222100",
+        "014111000",
+        "154100000",
+        "111000000",
+        "000000000"
+      ];
+
+      for (let y = 0; y < map.length; y++) {
+        for (let x = 0; x < 8; x++) {
+          const v = map[y][x];
+          if (v === "0") continue;
+          if (v === "1") {
+            ctx.fillStyle = "#111827";
+          } else if (v === "2" || v === "3") {
+            if (state === "full" || (state === "half" && y >= 2 && x <= 5)) {
+              ctx.fillStyle = v === "3" ? "#fbbf24" : "#b45309";
+            } else {
+              ctx.fillStyle = "#334155";
+            }
+          } else {
+            // Osso
+            ctx.fillStyle = (state === "empty") ? "#475569" : (v === "5" ? "#f8fafc" : "#cbd5e1");
+          }
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      return c;
+    }
+
+    function renderVitals() {
+      heartsBar.innerHTML = "";
+      for (let i = 0; i < 10; i++) {
+        const val = health - i * 2;
+        const st = val >= 2 ? "full" : val === 1 ? "half" : "empty";
+        heartsBar.appendChild(makeHeartCanvas(st));
+      }
+
+      hungerBar.innerHTML = "";
+      for (let i = 0; i < 10; i++) {
+        const val = hunger - i * 2;
+        const st = val >= 2 ? "full" : val === 1 ? "half" : "empty";
+        hungerBar.appendChild(makeHungerCanvas(st));
+      }
+    }
+
+    renderVitals();
 
     const ITEM_CATALOG = [
       { id: "dirt", label: "Terra", color: "#854d0e", interactiveKind: null },
@@ -339,7 +509,7 @@ GAME_HTML = """
     };
 
     let hotbarIds = ["dirt", "wood", "stone", "grass", "chest", "lever"];
-    let selectedSlot = 0;
+    let selectedSlot = 0; // -1 significa mão vazia (desequipado)
     let inventoryOpen = false;
 
     function getItemMeta(id) {
@@ -372,7 +542,7 @@ GAME_HTML = """
     dirLight.castShadow = true;
     scene.add(dirLight);
 
-    // Texturas procedurais pixeladas via Canvas
+    // Texturas procedurais pixeladas
     function makePixelTexture(drawFn) {
       const c = document.createElement("canvas");
       c.width = 16;
@@ -485,7 +655,7 @@ GAME_HTML = """
       lever: new THREE.MeshLambertMaterial({ color: 0xef4444 })
     };
 
-    // Braço em primeira pessoa (estilo Steve) + bloco selecionado na mão
+    // Braço em primeira pessoa + bloco selecionado na mão
     const armPivot = new THREE.Group();
     armPivot.position.set(0.46, -0.36, -0.58);
 
@@ -500,7 +670,6 @@ GAME_HTML = """
     sleeve.position.set(0, 0, 0.12);
     armPivot.add(sleeve);
 
-    // Bloco em miniatura segurado na ponta da mão
     const heldBlockMesh = new THREE.Mesh(
       new THREE.BoxGeometry(0.24, 0.24, 0.24),
       materials.dirt
@@ -513,6 +682,10 @@ GAME_HTML = """
     camera.add(armPivot);
 
     function updateHeldBlock() {
+      if (selectedSlot === -1) {
+        heldBlockMesh.visible = false;
+        return;
+      }
       const itemId = hotbarIds[selectedSlot];
       const count = inventory[itemId] ?? 0;
       if (count <= 0) {
@@ -531,6 +704,13 @@ GAME_HTML = """
       armSwingTimer = ARM_SWING_DURATION;
     }
 
+    function unequipItem() {
+      selectedSlot = -1;
+      renderHotbar();
+      if (inventoryOpen) renderInventory();
+      showStatus("Mão vazia (item desequipado)");
+    }
+
     function renderHotbar() {
       hotbarEl.innerHTML = "";
       hotbarIds.forEach((id, idx) => {
@@ -546,17 +726,21 @@ GAME_HTML = """
         `;
         slot.addEventListener("mousedown", (e) => {
           e.stopPropagation();
-          selectSlot(idx);
+          if (idx === selectedSlot) {
+            unequipItem();
+          } else {
+            selectSlot(idx);
+          }
         });
         hotbarEl.appendChild(slot);
       });
-      activeItemLabel.textContent = getItemMeta(hotbarIds[selectedSlot]).label;
+      activeItemLabel.textContent = selectedSlot === -1 ? "Mão vazia" : getItemMeta(hotbarIds[selectedSlot]).label;
       updateHeldBlock();
     }
 
     function renderInventory() {
       inventoryGrid.innerHTML = "";
-      const activeId = hotbarIds[selectedSlot];
+      const activeId = selectedSlot === -1 ? null : hotbarIds[selectedSlot];
       ITEM_CATALOG.forEach((item) => {
         const count = inventory[item.id] ?? 0;
         const card = document.createElement("div");
@@ -571,7 +755,9 @@ GAME_HTML = """
           if (existingIdx !== -1) {
             selectedSlot = existingIdx;
           } else {
-            hotbarIds[selectedSlot] = item.id;
+            const targetIdx = selectedSlot === -1 ? 0 : selectedSlot;
+            hotbarIds[targetIdx] = item.id;
+            selectedSlot = targetIdx;
           }
           renderHotbar();
           renderInventory();
@@ -597,6 +783,7 @@ GAME_HTML = """
       toggleInventory();
     });
 
+    unequipBtn.addEventListener("click", unequipItem);
     closeInvBtn.addEventListener("click", () => toggleInventory(false));
 
     function selectSlot(idx) {
@@ -913,6 +1100,10 @@ GAME_HTML = """
         toggleInventory();
         return;
       }
+      if (e.code === "Digit0" || e.code === "KeyX") {
+        unequipItem();
+        return;
+      }
       if (e.code === "Escape" && inventoryOpen) {
         toggleInventory(false);
         return;
@@ -930,7 +1121,11 @@ GAME_HTML = """
     renderer.domElement.addEventListener("wheel", (e) => {
       if (inventoryOpen) return;
       e.preventDefault();
-      selectSlot(selectedSlot + (e.deltaY > 0 ? 1 : -1));
+      if (selectedSlot === -1) {
+        selectSlot(0);
+      } else {
+        selectSlot(selectedSlot + (e.deltaY > 0 ? 1 : -1));
+      }
     }, { passive: false });
 
     const raycaster = new THREE.Raycaster();
@@ -1028,6 +1223,11 @@ GAME_HTML = """
           blk.userData.toggled = !blk.userData.toggled;
           blk.material.color.setHex(blk.userData.toggled ? 0x22c55e : 0xef4444);
           showStatus(blk.userData.toggled ? "Alavanca LIGADA!" : "Alavanca DESLIGADA!");
+          return;
+        }
+
+        if (selectedSlot === -1) {
+          showStatus("Mão vazia — selecione um bloco na barra para colocar");
           return;
         }
 
@@ -1204,11 +1404,20 @@ GAME_HTML = """
         camera.position.z += move.z;
         resolveHorizontalCollisions("z");
         walkBobTime += dt * 9;
+
+        // Dreno bem lento da barra de fome ao explorar
+        hungerDrainAccum += dt;
+        if (hungerDrainAccum >= 22 && hunger > 0) {
+          hungerDrainAccum = 0;
+          hunger = Math.max(0, hunger - 1);
+          renderVitals();
+        }
       }
 
       if (keys["Space"] && grounded) {
         velY = JUMP_VELOCITY;
         grounded = false;
+        hungerDrainAccum += 0.8;
       }
 
       resolveVerticalCollisions(dt);
