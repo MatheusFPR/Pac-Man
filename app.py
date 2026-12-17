@@ -682,8 +682,6 @@ GAME_HTML = """
     const inventoryGrid = document.getElementById("inventory-grid");
     const closeInvBtn = document.getElementById("close-inv-btn");
 
-    const MAX_HEALTH = 20;
-    const MAX_HUNGER = 20;
     let health = 20;
     let hunger = 20;
     let hungerDrainAccum = 0;
@@ -878,13 +876,14 @@ GAME_HTML = """
       settings.fov,
       container.clientWidth / container.clientHeight,
       0.1,
-      220
+      200
     );
     scene.add(camera);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.BasicShadowMap;
     container.appendChild(renderer.domElement);
 
     const hemiLight = new THREE.HemisphereLight(0xffffff, 0x4d7c0f, 0.95);
@@ -893,6 +892,15 @@ GAME_HTML = """
     const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
     dirLight.position.set(24, 38, 18);
     dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 1024;
+    dirLight.shadow.mapSize.height = 1024;
+    dirLight.shadow.camera.near = 2;
+    dirLight.shadow.camera.far = 110;
+    const sc = 36;
+    dirLight.shadow.camera.left = -sc;
+    dirLight.shadow.camera.right = sc;
+    dirLight.shadow.camera.top = sc;
+    dirLight.shadow.camera.bottom = -sc;
     scene.add(dirLight);
 
     function updateDayNightCycle(dt) {
@@ -1169,6 +1177,7 @@ GAME_HTML = """
     const blockGeo = new THREE.BoxGeometry(BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE);
     const dropGeo = new THREE.BoxGeometry(0.3, 0.3, 0.3);
     const waterGeo = new THREE.BoxGeometry(BLOCK_SIZE, 0.82, BLOCK_SIZE);
+    const grassBladeGeo = new THREE.BoxGeometry(0.11, 0.52, 0.11);
 
     const grassMaterials = [
       new THREE.MeshLambertMaterial({ map: grassSideTex }),
@@ -1306,7 +1315,6 @@ GAME_HTML = """
       updateHeldBlock();
     }
 
-    // Receitas 2x2 e 3x3
     const RECIPES_2X2 = [
       { id: "planks", label: "Tábuas", qty: 4, icon: "🪵", pattern: ["wood", null, null, null] },
       { id: "stick", label: "Gravetos", qty: 4, icon: "🥢", pattern: ["planks", null, "planks", null] },
@@ -1322,10 +1330,6 @@ GAME_HTML = """
       { id: "iron_shovel", label: "Pá Ferro", qty: 1, icon: "🥄", pattern: ["iron_ore", null, "stick", null] }
     ];
 
-    // Grid 3x3 indices:
-    // 0 1 2
-    // 3 4 5
-    // 6 7 8
     const RECIPES_3X3 = [
       { id: "wood_pickaxe", label: "Pic. Madeira", qty: 1, icon: "⛏️", pattern: ["planks", "planks", "planks", null, "stick", null, null, "stick", null] },
       { id: "stone_pickaxe", label: "Pic. Pedra", qty: 1, icon: "⛏️", pattern: ["stone", "stone", "stone", null, "stick", null, null, "stick", null] },
@@ -1554,12 +1558,37 @@ GAME_HTML = """
 
     renderHotbar();
 
-    const blocks = [];
-    const blockMap = new Map();
-    const waterMap = new Map();
-    const tallGrassMeshes = [];
+    // --- SISTEMA OTIMIZADO DE BLOCOS, ÁGUA E GRAMA ALTA ---
+    const blockDataMap = new Map();
+    const waterCoords = [];
     const tallGrassMap = new Map();
     const droppedItems = [];
+
+    const MAX_INSTANCES = 45000;
+    const dummy = new THREE.Object3D();
+
+    const INSTANCED_TYPES = [
+      "grass", "dirt", "stone", "coal_ore", "iron_ore",
+      "wood", "planks", "leaves", "crafting_table", "chest", "lever"
+    ];
+    const instancedMeshes = {};
+    const instancedEntries = {};
+
+    for (const t of INSTANCED_TYPES) {
+      const im = new THREE.InstancedMesh(blockGeo, materials[t], MAX_INSTANCES);
+      im.count = 0;
+      im.castShadow = true;
+      im.receiveShadow = true;
+      im.frustumCulled = false;
+      im.userData = { isInstancedBlocks: true, blockType: t };
+      scene.add(im);
+      instancedMeshes[t] = im;
+      instancedEntries[t] = [];
+    }
+
+    let waterInstancedMesh = null;
+    let grassBladeInstancedMesh = null;
+    let grassBladeMeta = [];
 
     function blockKey(x, y, z) {
       return `${Math.round(x)},${Math.round(y)},${Math.round(z)}`;
@@ -1585,11 +1614,10 @@ GAME_HTML = """
 
     function waterLevelForCell(x, z) {
       if (!isLakeCell(x, z)) return null;
-      const base = Math.round(
+      return Math.round(
         Math.sin(x * 0.11) * Math.cos(z * 0.11) * 2.4 +
         Math.sin(x * 0.05 + z * 0.05) * 1.5
       );
-      return base;
     }
 
     function undergroundOreType(x, y, z) {
@@ -1606,7 +1634,7 @@ GAME_HTML = """
       const baseH = terrainHeight(rx, rz);
       let topY = baseH + 0.5;
       for (let y = baseH + 12; y >= baseH - 7; y--) {
-        if (blockMap.has(blockKey(rx, y, rz))) {
+        if (blockDataMap.has(blockKey(rx, y, rz))) {
           topY = Math.max(topY, y + 0.5);
           break;
         }
@@ -1614,11 +1642,251 @@ GAME_HTML = """
       return topY;
     }
 
+    function rebuildBlockTypeInstance(type) {
+      const im = instancedMeshes[type];
+      const list = instancedEntries[type];
+      if (!im || !list) return;
+      im.count = list.length;
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i];
+        b.instanceId = i;
+        dummy.position.set(b.x, b.y, b.z);
+        dummy.scale.set(1, b.toggled && b.interactiveKind === "chest" ? 0.82 : 1, 1);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        im.setMatrixAt(i, dummy.matrix);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      im.computeBoundingSphere();
+    }
+
+    function rebuildAllBlockInstances() {
+      for (const t of INSTANCED_TYPES) {
+        rebuildBlockTypeInstance(t);
+      }
+    }
+
+    function rebuildWaterInstance() {
+      if (waterInstancedMesh) {
+        scene.remove(waterInstancedMesh);
+        waterInstancedMesh = null;
+      }
+      if (waterCoords.length === 0) return;
+      const wm = new THREE.InstancedMesh(waterGeo, waterMat, waterCoords.length);
+      wm.frustumCulled = false;
+      for (let i = 0; i < waterCoords.length; i++) {
+        const w = waterCoords[i];
+        dummy.position.set(w.x, w.y, w.z);
+        dummy.scale.set(1, 1, 1);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        wm.setMatrixAt(i, dummy.matrix);
+      }
+      wm.instanceMatrix.needsUpdate = true;
+      scene.add(wm);
+      waterInstancedMesh = wm;
+    }
+
+    function rebuildTallGrassInstance() {
+      if (grassBladeInstancedMesh) {
+        scene.remove(grassBladeInstancedMesh);
+        grassBladeInstancedMesh = null;
+      }
+      grassBladeMeta = [];
+      const bladeOffsets = [
+        [-0.14, 0.26, -0.1, 0.12, 0.08, 0.9],
+        [0.12, 0.26, 0.12, -0.1, -0.12, 0.9],
+        [-0.1, 0.26, 0.14, -0.08, 0.14, 0.9],
+        [0.14, 0.26, -0.12, 0.14, -0.08, 0.9],
+        [0.0, 0.3, 0.0, 0.04, -0.05, 1.15]
+      ];
+
+      const entries = Array.from(tallGrassMap.values());
+      if (entries.length === 0) return;
+
+      const totalBlades = entries.length * bladeOffsets.length;
+      const gm = new THREE.InstancedMesh(grassBladeGeo, tallGrassMat, totalBlades);
+      gm.frustumCulled = false;
+      gm.userData = { isInstancedTallGrass: true };
+
+      let idx = 0;
+      for (const tg of entries) {
+        for (let b = 0; b < bladeOffsets.length; b++) {
+          const [bx, by, bz, rxRot, rzRot, sy] = bladeOffsets[b];
+          dummy.position.set(tg.x + bx, tg.y - 0.5 + by, tg.z + bz);
+          dummy.scale.set(1, sy, 1);
+          dummy.rotation.set(rxRot, b * 0.7, rzRot);
+          dummy.updateMatrix();
+          gm.setMatrixAt(idx, dummy.matrix);
+          grassBladeMeta.push({ key: tg.key, x: tg.x, y: tg.y, z: tg.z });
+          idx++;
+        }
+      }
+      gm.instanceMatrix.needsUpdate = true;
+      scene.add(gm);
+      grassBladeInstancedMesh = gm;
+    }
+
+    function addTallGrass(x, y, z, deferRebuild = false) {
+      const rx = Math.round(x);
+      const ry = Math.round(y);
+      const rz = Math.round(z);
+      const key = blockKey(rx, ry, rz);
+      if (tallGrassMap.has(key) || blockDataMap.has(key)) return;
+      tallGrassMap.set(key, { key, x: rx, y: ry, z: rz });
+      if (!deferRebuild) rebuildTallGrassInstance();
+    }
+
+    function removeTallGrassByKey(key, deferRebuild = false) {
+      if (!tallGrassMap.has(key)) return;
+      tallGrassMap.delete(key);
+      if (!deferRebuild) rebuildTallGrassInstance();
+    }
+
+    function addBlock(x, y, z, type, interactiveKind = null, deferRebuild = false) {
+      const rx = Math.round(x);
+      const ry = Math.round(y);
+      const rz = Math.round(z);
+      const key = blockKey(rx, ry, rz);
+      if (blockDataMap.has(key)) return blockDataMap.get(key);
+
+      if (type === "tall_grass") {
+        addTallGrass(rx, ry, rz, deferRebuild);
+        return null;
+      }
+
+      if (tallGrassMap.has(key)) {
+        tallGrassMap.delete(key);
+        if (!deferRebuild) rebuildTallGrassInstance();
+      }
+
+      const instType = INSTANCED_TYPES.includes(type) ? type : "dirt";
+      const isStoneLike = type === "stone" || type === "coal_ore" || type === "iron_ore";
+      const isWoodLike = type === "wood" || type === "planks" || type === "leaves" || type === "crafting_table";
+      const isDirtLike = type === "dirt" || type === "grass";
+
+      const entry = {
+        key,
+        x: rx,
+        y: ry,
+        z: rz,
+        type,
+        instType,
+        favoredTool: isStoneLike ? "pickaxe" : (isWoodLike ? "axe" : (isDirtLike ? "shovel" : null)),
+        hp: isStoneLike ? 2.4 : (isWoodLike ? 1.3 : 0.75),
+        interactiveKind,
+        toggled: false,
+        instanceId: -1
+      };
+
+      blockDataMap.set(key, entry);
+      instancedEntries[instType].push(entry);
+
+      if (!deferRebuild) {
+        rebuildBlockTypeInstance(instType);
+      }
+      return entry;
+    }
+
+    function removeBlock(entry, deferRebuild = false) {
+      if (!entry) return;
+      blockDataMap.delete(entry.key);
+      const list = instancedEntries[entry.instType];
+      if (list) {
+        const idx = list.indexOf(entry);
+        if (idx !== -1) list.splice(idx, 1);
+        if (!deferRebuild) rebuildBlockTypeInstance(entry.instType);
+      }
+
+      const aboveKey = blockKey(entry.x, entry.y + 1, entry.z);
+      if (tallGrassMap.has(aboveKey)) {
+        tallGrassMap.delete(aboveKey);
+        if (!deferRebuild) rebuildTallGrassInstance();
+      }
+    }
+
+    function addWaterBlock(x, y, z) {
+      const key = blockKey(x, y, z);
+      if (blockDataMap.has(key)) return;
+      waterCoords.push({ x, y: y - 0.08, z });
+    }
+
+    function addTree(tx, tz) {
+      if (isLakeCell(tx, tz)) return;
+      const baseY = terrainHeight(tx, tz);
+      const trunkHeight = 4;
+
+      for (let y = 1; y <= trunkHeight; y++) {
+        addBlock(tx, baseY + y, tz, "wood", null, true);
+      }
+
+      const canopyStartY = baseY + trunkHeight - 1;
+      for (let dy = 0; dy <= 2; dy++) {
+        const radius = dy === 2 ? 1 : 2;
+        for (let dx = -radius; dx <= radius; dx++) {
+          for (let dz = -radius; dz <= radius; dz++) {
+            if (dy === 2 && Math.abs(dx) === 1 && Math.abs(dz) === 1) continue;
+            if (dx === 0 && dz === 0 && dy < 2) continue;
+            addBlock(tx + dx, canopyStartY + dy, tz + dz, "leaves", null, true);
+          }
+        }
+      }
+    }
+
+    const WORLD_RADIUS = 42;
+    for (let x = -WORLD_RADIUS; x <= WORLD_RADIUS; x++) {
+      for (let z = -WORLD_RADIUS; z <= WORLD_RADIUS; z++) {
+        const h = terrainHeight(x, z);
+        const wLevel = waterLevelForCell(x, z);
+
+        if (wLevel !== null) {
+          addBlock(x, h, z, "dirt", null, true);
+          for (let y = h - 1; y >= h - 5; y--) {
+            addBlock(x, y, z, undergroundOreType(x, y, z), null, true);
+          }
+          for (let wy = h + 1; wy <= wLevel; wy++) {
+            addWaterBlock(x, wy, z);
+          }
+        } else {
+          addBlock(x, h, z, "grass", null, true);
+          addBlock(x, h - 1, z, "dirt", null, true);
+          for (let y = h - 2; y >= h - 6; y--) {
+            addBlock(x, y, z, undergroundOreType(x, y, z), null, true);
+          }
+
+          const grassSeed = Math.abs(Math.sin(x * 19.31 + z * 43.17));
+          if (grassSeed > 0.67 && Math.hypot(x, z - 8) > 2.2) {
+            addTallGrass(x, h + 1, z, true);
+          }
+        }
+      }
+    }
+
+    const treeCoords = [
+      [8, 6], [-9, 5], [11, -7], [-10, -8], [15, 2], [-15, -1],
+      [5, -14], [-6, 13], [18, 12], [-17, 14], [14, -18], [-14, -16],
+      [21, -4], [-21, 4], [0, -20], [2, 20],
+      [26, 18], [-25, 21], [28, -22], [-29, -19], [33, 6], [-34, -8],
+      [-4, 30], [7, -32], [19, 29], [-22, -30], [36, -14], [-36, 12]
+    ];
+    for (const [tx, tz] of treeCoords) {
+      addTree(tx, tz);
+    }
+
+    addBlock(4, terrainHeight(4, 2) + 1, 2, "wood", null, true);
+    addBlock(6, terrainHeight(6, 1) + 1, 1, "stone", null, true);
+    addBlock(2, terrainHeight(2, -3) + 1, -3, "crafting_table", "crafting_table", true);
+    addBlock(4, terrainHeight(4, -3) + 1, -3, "chest", "chest", true);
+    addBlock(-3, terrainHeight(-3, -4) + 1, -4, "lever", "lever", true);
+
+    rebuildAllBlockInstances();
+    rebuildWaterInstance();
+    rebuildTallGrassInstance();
+
     function spawnDroppedItem(x, y, z, itemType) {
       const mat = materials[itemType] || materials.dirt;
       const mesh = new THREE.Mesh(dropGeo, mat);
       mesh.position.set(x, y, z);
-      mesh.castShadow = true;
       scene.add(mesh);
 
       droppedItems.push({
@@ -1667,171 +1935,6 @@ GAME_HTML = """
       }
     }
 
-    function addTallGrass(x, y, z) {
-      const rx = Math.round(x);
-      const ry = Math.round(y);
-      const rz = Math.round(z);
-      const key = blockKey(rx, ry, rz);
-      if (tallGrassMap.has(key) || blockMap.has(key)) return;
-
-      const group = new THREE.Group();
-      const bladeGeo = new THREE.BoxGeometry(0.11, 0.52, 0.11);
-
-      const bladeOffsets = [
-        [-0.14, 0.26, -0.1, 0.12, 0.08],
-        [0.12, 0.26, 0.12, -0.1, -0.12],
-        [-0.1, 0.26, 0.14, -0.08, 0.14],
-        [0.14, 0.26, -0.12, 0.14, -0.08],
-        [0.0, 0.3, 0.0, 0.04, -0.05]
-      ];
-
-      bladeOffsets.forEach(([bx, by, bz, rxRot, rzRot], idx) => {
-        const blade = new THREE.Mesh(bladeGeo, tallGrassMat);
-        blade.position.set(bx, idx === 4 ? 0.3 : by, bz);
-        blade.scale.y = idx === 4 ? 1.15 : 0.9;
-        blade.rotation.set(rxRot, idx * 0.7, rzRot);
-        blade.userData = { isTallGrass: true, key, x: rx, y: ry, z: rz };
-        group.add(blade);
-      });
-
-      group.position.set(rx, ry - 0.5, rz);
-      group.userData = { isTallGrassGroup: true, key, x: rx, y: ry, z: rz };
-      scene.add(group);
-      tallGrassMeshes.push(group);
-      tallGrassMap.set(key, group);
-    }
-
-    function removeTallGrassByKey(key) {
-      const grp = tallGrassMap.get(key);
-      if (!grp) return;
-      scene.remove(grp);
-      tallGrassMap.delete(key);
-      const idx = tallGrassMeshes.indexOf(grp);
-      if (idx !== -1) tallGrassMeshes.splice(idx, 1);
-    }
-
-    function addBlock(x, y, z, type, interactiveKind = null) {
-      const rx = Math.round(x);
-      const ry = Math.round(y);
-      const rz = Math.round(z);
-      const key = blockKey(rx, ry, rz);
-      if (blockMap.has(key)) return blockMap.get(key);
-
-      if (type === "tall_grass") {
-        addTallGrass(rx, ry, rz);
-        return null;
-      }
-
-      removeTallGrassByKey(key);
-
-      const mat = interactiveKind === "lever"
-        ? materials.lever.clone()
-        : (materials[type] || materials.dirt);
-
-      const isStoneLike = type === "stone" || type === "coal_ore" || type === "iron_ore";
-      const isWoodLike = type === "wood" || type === "planks" || type === "leaves" || type === "crafting_table";
-      const isDirtLike = type === "dirt" || type === "grass";
-
-      const mesh = new THREE.Mesh(blockGeo, mat);
-      mesh.position.set(rx, ry, rz);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.userData = {
-        isBlock: true,
-        type,
-        favoredTool: isStoneLike ? "pickaxe" : (isWoodLike ? "axe" : (isDirtLike ? "shovel" : null)),
-        hp: isStoneLike ? 2.4 : (isWoodLike ? 1.3 : 0.75),
-        interactiveKind,
-        toggled: false
-      };
-      scene.add(mesh);
-      blocks.push(mesh);
-      blockMap.set(key, mesh);
-      return mesh;
-    }
-
-    function removeBlock(blk) {
-      const key = blockKey(blk.position.x, blk.position.y, blk.position.z);
-      blockMap.delete(key);
-      scene.remove(blk);
-      const bIdx = blocks.indexOf(blk);
-      if (bIdx !== -1) blocks.splice(bIdx, 1);
-
-      const aboveKey = blockKey(blk.position.x, blk.position.y + 1, blk.position.z);
-      removeTallGrassByKey(aboveKey);
-    }
-
-    function addWaterBlock(x, y, z) {
-      const key = blockKey(x, y, z);
-      if (waterMap.has(key) || blockMap.has(key)) return;
-      const mesh = new THREE.Mesh(waterGeo, waterMat);
-      mesh.position.set(x, y - 0.08, z);
-      scene.add(mesh);
-      waterMap.set(key, mesh);
-    }
-
-    function addTree(tx, tz) {
-      if (isLakeCell(tx, tz)) return;
-      const baseY = terrainHeight(tx, tz);
-      const trunkHeight = 4;
-
-      for (let y = 1; y <= trunkHeight; y++) {
-        addBlock(tx, baseY + y, tz, "wood");
-      }
-
-      const canopyStartY = baseY + trunkHeight - 1;
-      for (let dy = 0; dy <= 2; dy++) {
-        const radius = dy === 2 ? 1 : 2;
-        for (let dx = -radius; dx <= radius; dx++) {
-          for (let dz = -radius; dz <= radius; dz++) {
-            if (dy === 2 && Math.abs(dx) === 1 && Math.abs(dz) === 1) continue;
-            if (dx === 0 && dz === 0 && dy < 2) continue;
-            addBlock(tx + dx, canopyStartY + dy, tz + dz, "leaves");
-          }
-        }
-      }
-    }
-
-    const WORLD_RADIUS = 42;
-    for (let x = -WORLD_RADIUS; x <= WORLD_RADIUS; x++) {
-      for (let z = -WORLD_RADIUS; z <= WORLD_RADIUS; z++) {
-        const h = terrainHeight(x, z);
-        const wLevel = waterLevelForCell(x, z);
-
-        if (wLevel !== null) {
-          addBlock(x, h, z, "dirt");
-          for (let y = h - 1; y >= h - 5; y--) {
-            addBlock(x, y, z, undergroundOreType(x, y, z));
-          }
-          for (let wy = h + 1; wy <= wLevel; wy++) {
-            addWaterBlock(x, wy, z);
-          }
-        } else {
-          addBlock(x, h, z, "grass");
-          addBlock(x, h - 1, z, "dirt");
-          for (let y = h - 2; y >= h - 6; y--) {
-            addBlock(x, y, z, undergroundOreType(x, y, z));
-          }
-
-          const grassSeed = Math.abs(Math.sin(x * 19.31 + z * 43.17));
-          if (grassSeed > 0.67 && Math.hypot(x, z - 8) > 2.2) {
-            addTallGrass(x, h + 1, z);
-          }
-        }
-      }
-    }
-
-    const treeCoords = [
-      [8, 6], [-9, 5], [11, -7], [-10, -8], [15, 2], [-15, -1],
-      [5, -14], [-6, 13], [18, 12], [-17, 14], [14, -18], [-14, -16],
-      [21, -4], [-21, 4], [0, -20], [2, 20],
-      [26, 18], [-25, 21], [28, -22], [-29, -19], [33, 6], [-34, -8],
-      [-4, 30], [7, -32], [19, 29], [-22, -30], [36, -14], [-36, 12]
-    ];
-    for (const [tx, tz] of treeCoords) {
-      addTree(tx, tz);
-    }
-
     const startX = 0;
     const startZ = 8;
     const EYE_OFFSET = 1.65;
@@ -1854,12 +1957,6 @@ GAME_HTML = """
     });
 
     camera.position.set(startX, terrainHeight(startX, startZ) + 0.5 + EYE_OFFSET, startZ);
-
-    addBlock(4, terrainHeight(4, 2) + 1, 2, "wood");
-    addBlock(6, terrainHeight(6, 1) + 1, 1, "stone");
-    addBlock(2, terrainHeight(2, -3) + 1, -3, "crafting_table", "crafting_table");
-    addBlock(4, terrainHeight(4, -3) + 1, -3, "chest", "chest");
-    addBlock(-3, terrainHeight(-3, -4) + 1, -4, "lever", "lever");
 
     const mobs = [];
 
@@ -1895,7 +1992,6 @@ GAME_HTML = """
 
       const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bodyMat);
       body.position.y = h * 0.72;
-      body.castShadow = true;
       group.add(body);
 
       if (kind === "vaca") {
@@ -1914,7 +2010,6 @@ GAME_HTML = """
 
       const head = new THREE.Mesh(new THREE.BoxGeometry(headSize, headSize, headSize), headMat);
       head.position.set(0, headY, headZ);
-      head.castShadow = true;
       group.add(head);
 
       const eyeSize = Math.max(0.06, headSize * 0.18);
@@ -2117,8 +2212,11 @@ GAME_HTML = """
 
     function getAimTarget() {
       raycaster.setFromCamera(centerNDC, camera);
-      const grassChildren = tallGrassMeshes.flatMap((g) => g.children);
-      const targets = [...blocks, ...grassChildren, ...mobs.flatMap((m) => m.children)];
+      const targets = [
+        ...Object.values(instancedMeshes),
+        ...(grassBladeInstancedMesh ? [grassBladeInstancedMesh] : []),
+        ...mobs.flatMap((m) => m.children)
+      ];
       const hits = raycaster.intersectObjects(targets, false);
       if (hits.length === 0 || hits[0].distance > REACH) return null;
 
@@ -2126,18 +2224,28 @@ GAME_HTML = """
       if (hit.object.userData.mobRoot) {
         return { kind: "mob", mob: hit.object.userData.mobRoot, point: hit.point, normal: hit.face?.normal };
       }
-      if (hit.object.userData.isTallGrass) {
-        return {
-          kind: "tall_grass",
-          key: hit.object.userData.key,
-          x: hit.object.userData.x,
-          y: hit.object.userData.y,
-          z: hit.object.userData.z,
-          point: hit.point,
-          normal: hit.face?.normal
-        };
+      if (hit.object.userData.isInstancedTallGrass && typeof hit.instanceId === "number") {
+        const meta = grassBladeMeta[hit.instanceId];
+        if (meta) {
+          return {
+            kind: "tall_grass",
+            key: meta.key,
+            x: meta.x,
+            y: meta.y,
+            z: meta.z,
+            point: hit.point,
+            normal: hit.face?.normal
+          };
+        }
       }
-      return { kind: "block", block: hit.object, point: hit.point, normal: hit.face?.normal };
+      if (hit.object.userData.isInstancedBlocks && typeof hit.instanceId === "number") {
+        const bType = hit.object.userData.blockType;
+        const entry = instancedEntries[bType]?.[hit.instanceId];
+        if (entry) {
+          return { kind: "block", block: entry, point: hit.point, normal: hit.face?.normal };
+        }
+      }
+      return null;
     }
 
     let bannerTimeout = null;
@@ -2154,7 +2262,7 @@ GAME_HTML = """
     let breakProgress = 0;
 
     function getMiningSpeedMultiplier(blk) {
-      const favored = blk.userData.favoredTool;
+      const favored = blk.favoredTool;
       if (selectedSlot === -1) {
         return favored === "pickaxe" ? 0.35 : 1.0;
       }
@@ -2243,20 +2351,19 @@ GAME_HTML = """
 
       if (target.kind === "block") {
         const blk = target.block;
-        if (blk.userData.interactiveKind === "crafting_table") {
+        if (blk.interactiveKind === "crafting_table") {
           toggleInventory(true, true);
           return;
         }
-        if (blk.userData.interactiveKind === "chest") {
-          blk.userData.toggled = !blk.userData.toggled;
-          blk.scale.y = blk.userData.toggled ? 0.82 : 1.0;
-          showStatus(blk.userData.toggled ? "Abriu o baú!" : "Fechou o baú!");
+        if (blk.interactiveKind === "chest") {
+          blk.toggled = !blk.toggled;
+          rebuildBlockTypeInstance(blk.instType);
+          showStatus(blk.toggled ? "Abriu o baú!" : "Fechou o baú!");
           return;
         }
-        if (blk.userData.interactiveKind === "lever") {
-          blk.userData.toggled = !blk.userData.toggled;
-          blk.material.color.setHex(blk.userData.toggled ? 0x22c55e : 0xef4444);
-          showStatus(blk.userData.toggled ? "Alavanca LIGADA!" : "Alavanca DESLIGADA!");
+        if (blk.interactiveKind === "lever") {
+          blk.toggled = !blk.toggled;
+          showStatus(blk.toggled ? "Alavanca LIGADA!" : "Alavanca DESLIGADA!");
           return;
         }
 
@@ -2277,9 +2384,9 @@ GAME_HTML = """
             showStatus(`Sem ${item.label} no inventário!`);
             return;
           }
-          const px = Math.round(blk.position.x + target.normal.x);
-          const py = Math.round(blk.position.y + target.normal.y);
-          const pz = Math.round(blk.position.z + target.normal.z);
+          const px = Math.round(blk.x + target.normal.x);
+          const py = Math.round(blk.y + target.normal.y);
+          const pz = Math.round(blk.z + target.normal.z);
           if (!playerIntersectsPoint(px, py, pz)) {
             addBlock(px, py, pz, item.id, item.interactiveKind);
             inventory[itemId] -= 1;
@@ -2334,7 +2441,7 @@ GAME_HTML = """
       for (let bx = minBx; bx <= maxBx; bx++) {
         for (let by = minBy; by <= maxBy; by++) {
           for (let bz = minBz; bz <= maxBz; bz++) {
-            if (!blockMap.has(blockKey(bx, by, bz))) continue;
+            if (!blockDataMap.has(blockKey(bx, by, bz))) continue;
 
             const bMinX = bx - 0.5, bMaxX = bx + 0.5;
             const bMinY = by - 0.5, bMaxY = by + 0.5;
@@ -2387,7 +2494,7 @@ GAME_HTML = """
       for (let bx = minBx; bx <= maxBx; bx++) {
         for (let bz = minBz; bz <= maxBz; bz++) {
           for (let by = minBy; by <= maxBy; by++) {
-            if (!blockMap.has(blockKey(bx, by, bz))) continue;
+            if (!blockDataMap.has(blockKey(bx, by, bz))) continue;
 
             const bMinX = bx - 0.5, bMaxX = bx + 0.5;
             const bMinY = by - 0.5, bMaxY = by + 0.5;
@@ -2501,6 +2608,7 @@ GAME_HTML = """
         targetLabel.textContent = `${target.mob.userData.kind.toUpperCase()} (HP ${target.mob.userData.hp})`;
         breakingBlock = null;
         breakingGrassKey = null;
+        breakProgress = 0;
         breakBarWrap.style.display = "none";
         return;
       }
@@ -2533,7 +2641,7 @@ GAME_HTML = """
       }
 
       const blk = target.block;
-      targetLabel.textContent = `Bloco: ${getItemMeta(blk.userData.type).label}`;
+      targetLabel.textContent = `Bloco: ${getItemMeta(blk.type).label}`;
 
       if (leftMouseDown) {
         if (armSwingTimer <= 0.04) triggerArmSwing();
@@ -2545,14 +2653,12 @@ GAME_HTML = """
         }
         breakProgress += dt * getMiningSpeedMultiplier(blk);
         breakBarWrap.style.display = "block";
-        const ratio = Math.min(1, breakProgress / blk.userData.hp);
+        const ratio = Math.min(1, breakProgress / blk.hp);
         breakBar.style.width = `${ratio * 100}%`;
 
-        blk.position.x += (Math.random() - 0.5) * 0.025;
-
-        if (breakProgress >= blk.userData.hp) {
-          const bType = blk.userData.type;
-          const dropPos = blk.position.clone();
+        if (breakProgress >= blk.hp) {
+          const bType = blk.type;
+          const dropPos = { x: blk.x, y: blk.y, z: blk.z };
           removeBlock(blk);
           spawnDroppedItem(dropPos.x, dropPos.y, dropPos.z, bType);
           showStatus(`${getItemMeta(bType).label} dropou no chão — chegue perto para pegar!`);
@@ -2582,7 +2688,7 @@ GAME_HTML = """
           const nextZ = Math.max(-WORLD_RADIUS + 2, Math.min(WORLD_RADIUS - 2, mob.position.z + Math.cos(mob.rotation.y) * step));
 
           const groundAhead = terrainHeight(Math.round(nextX), Math.round(nextZ)) + 0.5;
-          const hasTrunkAhead = blockMap.has(blockKey(Math.round(nextX), Math.round(groundAhead + 0.5), Math.round(nextZ)));
+          const hasTrunkAhead = blockDataMap.has(blockKey(Math.round(nextX), Math.round(groundAhead + 0.5), Math.round(nextZ)));
           const isWaterAhead = isLakeCell(Math.round(nextX), Math.round(nextZ));
 
           if (!hasTrunkAhead && !isWaterAhead) {
