@@ -994,12 +994,12 @@ GAME_HTML = """
     updateOxygenUI(false);
 
     const ITEM_CATALOG = [
-      { id: "dirt", label: "Terra", color: "#854d0e", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
+      { id: "dirt", label: "Terra", color: "#7c4e2d", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
       { id: "wood", label: "Madeira", color: "#92400e", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
       { id: "leaves", label: "Folhas", color: "#15803d", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
-      { id: "tall_grass", label: "Grama Alta", color: "#4ade80", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
+      { id: "tall_grass", label: "Grama Alta", color: "#65c43a", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
       { id: "stone", label: "Pedra", color: "#64748b", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
-      { id: "grass", label: "Grama", color: "#22c55e", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
+      { id: "grass", label: "Grama", color: "#62bd35", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
       { id: "coal_ore", label: "Min. Carvão", color: "#334155", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
       { id: "iron_ore", label: "Min. Ferro", color: "#d6b49c", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
       { id: "crafting_table", label: "Bancada", color: "#c26d1f", placeable: true, interactiveKind: "crafting_table", toolType: null, miningMult: 1 },
@@ -1262,38 +1262,71 @@ GAME_HTML = """
     }
 
     const grassTopTex = makePixelTexture((ctx) => {
-      ctx.fillStyle = "#22c55e";
-      ctx.fillRect(0, 0, 16, 16);
-      const shades = ["#16a34a", "#4ade80", "#15803d"];
-      for (let i = 0; i < 42; i++) {
-        ctx.fillStyle = shades[i % shades.length];
-        ctx.fillRect((i * 7) % 16, (i * 11) % 16, 1, 1);
+      const palette = ["#5cb632", "#68c73a", "#52a32b", "#77d446", "#4a9425"];
+      for (let y = 0; y < 16; y++) {
+        for (let x = 0; x < 16; x++) {
+          const hash = ((x * 13 + y * 29 + (x * y) * 7) % 17 + 17) % 17;
+          let idx = 0;
+          if (hash < 4) idx = 0;
+          else if (hash < 8) idx = 1;
+          else if (hash < 12) idx = 2;
+          else if (hash < 15) idx = 3;
+          else idx = 4;
+          ctx.fillStyle = palette[idx];
+          ctx.fillRect(x, y, 1, 1);
+        }
       }
     });
 
     const dirtTex = makePixelTexture((ctx) => {
-      ctx.fillStyle = "#7c4a1c";
-      ctx.fillRect(0, 0, 16, 16);
-      const shades = ["#5c3310", "#925a27", "#6b3d15"];
-      for (let i = 0; i < 46; i++) {
-        ctx.fillStyle = shades[i % shades.length];
-        ctx.fillRect((i * 5) % 16, (i * 9) % 16, 2, 1);
+      const palette = ["#7c4e2d", "#6d4325", "#8a5834", "#5d381e", "#4d4c4a"];
+      for (let y = 0; y < 16; y++) {
+        for (let x = 0; x < 16; x++) {
+          const h = ((x * 11 + y * 19 + (x ^ y) * 5) % 23 + 23) % 23;
+          if (h === 21) {
+            ctx.fillStyle = palette[4];
+          } else if (h < 7) {
+            ctx.fillStyle = palette[0];
+          } else if (h < 13) {
+            ctx.fillStyle = palette[1];
+          } else if (h < 18) {
+            ctx.fillStyle = palette[2];
+          } else {
+            ctx.fillStyle = palette[3];
+          }
+          ctx.fillRect(x, y, 1, 1);
+        }
       }
     });
 
     const grassSideTex = makePixelTexture((ctx) => {
-      ctx.fillStyle = "#7c4a1c";
-      ctx.fillRect(0, 0, 16, 16);
-      for (let i = 0; i < 36; i++) {
-        ctx.fillStyle = i % 2 === 0 ? "#5c3310" : "#925a27";
-        ctx.fillRect((i * 5) % 16, 4 + ((i * 7) % 12), 2, 1);
+      const dirtPalette = ["#7c4e2d", "#6d4325", "#8a5834", "#5d381e", "#4d4c4a"];
+      for (let y = 0; y < 16; y++) {
+        for (let x = 0; x < 16; x++) {
+          const h = ((x * 11 + y * 19 + (x ^ y) * 5) % 23 + 23) % 23;
+          if (h === 22) {
+            ctx.fillStyle = dirtPalette[4];
+          } else if (h < 7) {
+            ctx.fillStyle = dirtPalette[0];
+          } else if (h < 13) {
+            ctx.fillStyle = dirtPalette[1];
+          } else if (h < 18) {
+            ctx.fillStyle = dirtPalette[2];
+          } else {
+            ctx.fillStyle = dirtPalette[3];
+          }
+          ctx.fillRect(x, y, 1, 1);
+        }
       }
-      ctx.fillStyle = "#22c55e";
-      ctx.fillRect(0, 0, 16, 4);
+
+      const lipHeights = [5, 4, 4, 5, 6, 4, 4, 5, 6, 5, 4, 4, 5, 4, 6, 5];
+      const topPalette = ["#5cb632", "#68c73a", "#52a32b", "#77d446"];
       for (let x = 0; x < 16; x++) {
-        const drop = (x * 3) % 3;
-        ctx.fillStyle = x % 2 === 0 ? "#16a34a" : "#4ade80";
-        ctx.fillRect(x, 3, 1, drop);
+        const lipY = lipHeights[x];
+        for (let y = 0; y < lipY; y++) {
+          ctx.fillStyle = topPalette[(x + y * 3) % topPalette.length];
+          ctx.fillRect(x, y, 1, 1);
+        }
       }
     });
 
@@ -1410,7 +1443,7 @@ GAME_HTML = """
     });
 
     const tallGrassMat = new THREE.MeshLambertMaterial({
-      color: 0x4ade80,
+      color: 0x62bd35,
       side: THREE.DoubleSide
     });
 
