@@ -21,7 +21,7 @@ st.markdown(
 
 st.title("🧱 Mundo Aberto de Blocos 3D")
 st.caption(
-    "Clique para travar o mouse (ou arraste) | WASD/Setas: andar | Espaço: pular | "
+    "Clique para travar o mouse (ou mova sobre a tela) | WASD/Setas: andar | Espaço: pular | "
     "1-6/Scroll: trocar item | 0 ou X: desequipar | Botão Mochila / E / I: inventário e craft"
 )
 
@@ -239,7 +239,6 @@ GAME_HTML = """
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    /* Inventário + Crafting estilo Minecraft */
     #inventory-overlay {
       position: absolute;
       inset: 0;
@@ -256,7 +255,7 @@ GAME_HTML = """
       border: 2px solid #64748b;
       border-radius: 14px;
       padding: 16px 18px;
-      width: 580px;
+      width: 600px;
       max-width: 95%;
       max-height: 92%;
       overflow-y: auto;
@@ -424,7 +423,7 @@ GAME_HTML = """
     <div id="hud">
       <div><strong>Alvo:</strong> <span id="target-label">Nenhum</span></div>
       <div><strong>Na mão:</strong> <span id="active-item-label">Terra</span></div>
-      <div><strong>Desequipar:</strong> tecla <strong>0</strong> / <strong>X</strong> ou clique no slot ativo</div>
+      <div><strong>Câmera:</strong> livre ao mover o mouse (clique trava o cursor)</div>
       <div><strong>Inventário/Craft:</strong> botão <strong>🎒</strong> ou tecla <strong>E</strong></div>
     </div>
     <div id="status-banner"></div>
@@ -477,6 +476,9 @@ GAME_HTML = """
           <button class="recipe-chip" type="button" data-recipe="wood_axe">+ Machado Madeira</button>
           <button class="recipe-chip" type="button" data-recipe="stone_axe">+ Machado Pedra</button>
           <button class="recipe-chip" type="button" data-recipe="iron_axe">+ Machado Ferro</button>
+          <button class="recipe-chip" type="button" data-recipe="wood_shovel">+ Pá Madeira</button>
+          <button class="recipe-chip" type="button" data-recipe="stone_shovel">+ Pá Pedra</button>
+          <button class="recipe-chip" type="button" data-recipe="iron_shovel">+ Pá Ferro</button>
         </div>
 
         <button id="unequip-btn" type="button">✋ Mão Vazia (Desequipar item — tecla 0 / X)</button>
@@ -628,12 +630,15 @@ GAME_HTML = """
       { id: "lever", label: "Alavanca", color: "#ef4444", placeable: true, interactiveKind: "lever", toolType: null, miningMult: 1 },
       { id: "planks", label: "Tábuas", color: "#b45309", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
       { id: "stick", label: "Graveto", color: "#a16207", placeable: false, interactiveKind: null, toolType: null, miningMult: 1 },
-      { id: "wood_pickaxe", label: "Pic. Madeira", color: "#92400e", placeable: false, interactiveKind: null, toolType: "pickaxe", miningMult: 1.7 },
-      { id: "stone_pickaxe", label: "Pic. Pedra", color: "#94a3b8", placeable: false, interactiveKind: null, toolType: "pickaxe", miningMult: 2.5 },
-      { id: "iron_pickaxe", label: "Pic. Ferro", color: "#e2e8f0", placeable: false, interactiveKind: null, toolType: "pickaxe", miningMult: 3.6 },
-      { id: "wood_axe", label: "Mach. Madeira", color: "#78350f", placeable: false, interactiveKind: null, toolType: "axe", miningMult: 1.8 },
-      { id: "stone_axe", label: "Mach. Pedra", color: "#64748b", placeable: false, interactiveKind: null, toolType: "axe", miningMult: 2.6 },
-      { id: "iron_axe", label: "Mach. Ferro", color: "#cbd5e1", placeable: false, interactiveKind: null, toolType: "axe", miningMult: 3.8 }
+      { id: "wood_pickaxe", label: "Pic. Madeira", color: "#92400e", placeable: false, interactiveKind: null, toolType: "pickaxe", miningMult: 2.2 },
+      { id: "stone_pickaxe", label: "Pic. Pedra", color: "#94a3b8", placeable: false, interactiveKind: null, toolType: "pickaxe", miningMult: 3.4 },
+      { id: "iron_pickaxe", label: "Pic. Ferro", color: "#e2e8f0", placeable: false, interactiveKind: null, toolType: "pickaxe", miningMult: 4.8 },
+      { id: "wood_axe", label: "Mach. Madeira", color: "#78350f", placeable: false, interactiveKind: null, toolType: "axe", miningMult: 2.3 },
+      { id: "stone_axe", label: "Mach. Pedra", color: "#64748b", placeable: false, interactiveKind: null, toolType: "axe", miningMult: 3.5 },
+      { id: "iron_axe", label: "Mach. Ferro", color: "#cbd5e1", placeable: false, interactiveKind: null, toolType: "axe", miningMult: 5.0 },
+      { id: "wood_shovel", label: "Pá Madeira", color: "#a16207", placeable: false, interactiveKind: null, toolType: "shovel", miningMult: 2.4 },
+      { id: "stone_shovel", label: "Pá Pedra", color: "#94a3b8", placeable: false, interactiveKind: null, toolType: "shovel", miningMult: 3.6 },
+      { id: "iron_shovel", label: "Pá Ferro", color: "#f1f5f9", placeable: false, interactiveKind: null, toolType: "shovel", miningMult: 5.0 }
     ];
 
     const inventory = {
@@ -653,7 +658,10 @@ GAME_HTML = """
       iron_pickaxe: 0,
       wood_axe: 0,
       stone_axe: 0,
-      iron_axe: 0
+      iron_axe: 0,
+      wood_shovel: 0,
+      stone_shovel: 0,
+      iron_shovel: 0
     };
 
     let hotbarIds = ["dirt", "wood", "stone", "grass", "chest", "lever"];
@@ -839,7 +847,10 @@ GAME_HTML = """
       iron_pickaxe: new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }),
       wood_axe: new THREE.MeshLambertMaterial({ color: 0x78350f }),
       stone_axe: new THREE.MeshLambertMaterial({ color: 0x64748b }),
-      iron_axe: new THREE.MeshLambertMaterial({ color: 0xcbd5e1 })
+      iron_axe: new THREE.MeshLambertMaterial({ color: 0xcbd5e1 }),
+      wood_shovel: new THREE.MeshLambertMaterial({ color: 0xa16207 }),
+      stone_shovel: new THREE.MeshLambertMaterial({ color: 0x94a3b8 }),
+      iron_shovel: new THREE.MeshLambertMaterial({ color: 0xf1f5f9 })
     };
 
     const armPivot = new THREE.Group();
@@ -924,7 +935,6 @@ GAME_HTML = """
       updateHeldBlock();
     }
 
-    // Receitas da grade 2x2: [topLeft, topRight, bottomLeft, bottomRight]
     const RECIPES = [
       { id: "planks", label: "Tábuas", qty: 4, icon: "🪵", pattern: ["wood", null, null, null] },
       { id: "stick", label: "Gravetos", qty: 4, icon: "🥢", pattern: ["planks", null, "planks", null] },
@@ -933,7 +943,10 @@ GAME_HTML = """
       { id: "iron_pickaxe", label: "Pic. Ferro", qty: 1, icon: "⛏️", pattern: ["iron_ore", "iron_ore", null, "stick"] },
       { id: "wood_axe", label: "Mach. Madeira", qty: 1, icon: "🪓", pattern: ["planks", "planks", "stick", null] },
       { id: "stone_axe", label: "Mach. Pedra", qty: 1, icon: "🪓", pattern: ["stone", "stone", "stick", null] },
-      { id: "iron_axe", label: "Mach. Ferro", qty: 1, icon: "🪓", pattern: ["iron_ore", "iron_ore", "stick", null] }
+      { id: "iron_axe", label: "Mach. Ferro", qty: 1, icon: "🪓", pattern: ["iron_ore", "iron_ore", "stick", null] },
+      { id: "wood_shovel", label: "Pá Madeira", qty: 1, icon: "🥄", pattern: ["planks", null, "stick", null] },
+      { id: "stone_shovel", label: "Pá Pedra", qty: 1, icon: "🥄", pattern: ["stone", null, "stick", null] },
+      { id: "iron_shovel", label: "Pá Ferro", qty: 1, icon: "🥄", pattern: ["iron_ore", null, "stick", null] }
     ];
 
     function findMatchingRecipe() {
@@ -1213,6 +1226,7 @@ GAME_HTML = """
 
       const isStoneLike = type === "stone" || type === "coal_ore" || type === "iron_ore";
       const isWoodLike = type === "wood" || type === "planks" || type === "leaves";
+      const isDirtLike = type === "dirt" || type === "grass";
 
       const mesh = new THREE.Mesh(blockGeo, mat);
       mesh.position.set(rx, ry, rz);
@@ -1221,8 +1235,8 @@ GAME_HTML = """
       mesh.userData = {
         isBlock: true,
         type,
-        favoredTool: isStoneLike ? "pickaxe" : (isWoodLike ? "axe" : null),
-        hp: isStoneLike ? 1.4 : (isWoodLike ? 0.9 : 0.6),
+        favoredTool: isStoneLike ? "pickaxe" : (isWoodLike ? "axe" : (isDirtLike ? "shovel" : null)),
+        hp: isStoneLike ? 2.4 : (isWoodLike ? 1.3 : 0.75),
         interactiveKind,
         toggled: false
       };
@@ -1475,7 +1489,6 @@ GAME_HTML = """
     }
     applyCameraRotation();
 
-    let isDraggingLook = false;
     let lastClientX = null;
     let lastClientY = null;
 
@@ -1486,19 +1499,20 @@ GAME_HTML = """
       applyCameraRotation();
     }
 
+    // Movimento livre do mouse sem precisar segurar botão
     document.addEventListener("mousemove", (e) => {
       if (inventoryOpen) return;
       if (document.pointerLockElement === renderer.domElement) {
         rotateCameraByDelta(e.movementX, e.movementY);
         return;
       }
-      if (isDraggingLook && lastClientX !== null && lastClientY !== null) {
+      if (lastClientX !== null && lastClientY !== null) {
         const dx = e.clientX - lastClientX;
         const dy = e.clientY - lastClientY;
-        lastClientX = e.clientX;
-        lastClientY = e.clientY;
         rotateCameraByDelta(dx, dy);
       }
+      lastClientX = e.clientX;
+      lastClientY = e.clientY;
     });
 
     const keys = {};
@@ -1573,12 +1587,22 @@ GAME_HTML = """
     let breakProgress = 0;
 
     function getMiningSpeedMultiplier(blk) {
-      if (selectedSlot === -1) return 1;
+      const favored = blk.userData.favoredTool;
+      if (selectedSlot === -1) {
+        return favored === "pickaxe" ? 0.35 : 1.0;
+      }
       const itemId = hotbarIds[selectedSlot];
-      if ((inventory[itemId] ?? 0) <= 0) return 1;
+      if ((inventory[itemId] ?? 0) <= 0) {
+        return favored === "pickaxe" ? 0.35 : 1.0;
+      }
       const meta = getItemMeta(itemId);
-      if (!meta.toolType) return 1;
-      return blk.userData.favoredTool === meta.toolType ? meta.miningMult : meta.miningMult * 0.8;
+      if (!meta.toolType) {
+        return favored === "pickaxe" ? 0.35 : 1.0;
+      }
+      if (favored === meta.toolType) {
+        return meta.miningMult;
+      }
+      return favored === "pickaxe" ? 0.45 : 0.75;
     }
 
     function swingHit() {
@@ -1688,7 +1712,6 @@ GAME_HTML = """
           renderer.domElement.requestPointerLock?.();
         } catch (_) {}
       }
-      isDraggingLook = true;
       lastClientX = e.clientX;
       lastClientY = e.clientY;
 
@@ -1701,9 +1724,6 @@ GAME_HTML = """
     });
 
     window.addEventListener("mouseup", (e) => {
-      isDraggingLook = false;
-      lastClientX = null;
-      lastClientY = null;
       if (e.button === 0) {
         leftMouseDown = false;
         breakingBlock = null;
