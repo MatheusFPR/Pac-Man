@@ -625,6 +625,7 @@ GAME_HTML = """
 
     const BLOCK_SIZE = 1;
     const blockGeo = new THREE.BoxGeometry(BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE);
+    const dropGeo = new THREE.BoxGeometry(0.3, 0.3, 0.3);
 
     const grassMaterials = [
       new THREE.MeshLambertMaterial({ map: grassSideTex }),
@@ -785,6 +786,7 @@ GAME_HTML = """
 
     const blocks = [];
     const blockMap = new Map();
+    const droppedItems = [];
 
     function blockKey(x, y, z) {
       return `${Math.round(x)},${Math.round(y)},${Math.round(z)}`;
@@ -795,6 +797,73 @@ GAME_HTML = """
         Math.sin(x * 0.14) * Math.cos(z * 0.14) * 2.2 +
         Math.sin(x * 0.06 + z * 0.05) * 1.4
       );
+    }
+
+    function getSurfaceYAt(x, z) {
+      const rx = Math.round(x);
+      const rz = Math.round(z);
+      const baseH = terrainHeight(rx, rz);
+      let topY = baseH + 0.5;
+      for (let y = baseH + 10; y >= baseH - 2; y--) {
+        if (blockMap.has(blockKey(rx, y, rz))) {
+          topY = Math.max(topY, y + 0.5);
+          break;
+        }
+      }
+      return topY;
+    }
+
+    function spawnDroppedItem(x, y, z, itemType) {
+      const mat = materials[itemType] || materials.dirt;
+      const mesh = new THREE.Mesh(dropGeo, mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      scene.add(mesh);
+
+      droppedItems.push({
+        mesh,
+        type: itemType,
+        velY: 3.2,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+
+    function updateDroppedItems(dt) {
+      const feetY = camera.position.y - 1.65;
+      for (let i = droppedItems.length - 1; i >= 0; i--) {
+        const drop = droppedItems[i];
+        drop.phase += dt * 3.5;
+        drop.velY = Math.max(-18, drop.velY - 14 * dt);
+        drop.mesh.position.y += drop.velY * dt;
+
+        const floorY = getSurfaceYAt(drop.mesh.position.x, drop.mesh.position.z) + 0.24;
+        if (drop.mesh.position.y <= floorY) {
+          drop.mesh.position.y = floorY;
+          drop.velY = 0;
+        }
+
+        const bob = drop.velY === 0 ? Math.sin(drop.phase) * 0.05 : 0;
+        drop.mesh.rotation.y += dt * 2.2;
+        const basePosY = drop.mesh.position.y;
+        drop.mesh.position.y = basePosY + bob;
+
+        const dx = camera.position.x - drop.mesh.position.x;
+        const dz = camera.position.z - drop.mesh.position.z;
+        const dy = (feetY + 0.7) - drop.mesh.position.y;
+        const dist = Math.hypot(dx, dy, dz);
+
+        if (dist < 1.65) {
+          inventory[drop.type] = (inventory[drop.type] ?? 0) + 1;
+          renderHotbar();
+          if (inventoryOpen) renderInventory();
+          showStatus(`+1 ${getItemMeta(drop.type).label} coletado!`);
+          scene.remove(drop.mesh);
+          droppedItems.splice(i, 1);
+          continue;
+        }
+
+        drop.mesh.position.y = basePosY;
+      }
     }
 
     function addBlock(x, y, z, type, interactiveKind = null) {
@@ -992,18 +1061,32 @@ GAME_HTML = """
         }
       }
 
-      const legGeo = new THREE.BoxGeometry(w * 0.2, h * 0.46, w * 0.2);
-      const legOffsets = [
-        [-w * 0.3, h * 0.23, d * 0.32],
-        [w * 0.3, h * 0.23, d * 0.32],
-        [-w * 0.3, h * 0.23, -d * 0.32],
-        [w * 0.3, h * 0.23, -d * 0.32]
-      ];
-      for (const [lx, ly, lz] of legOffsets) {
-        const leg = new THREE.Mesh(legGeo, bodyMat);
+      // Galinha tem 2 patas; porco e vaca têm 4 patas
+      const legGeo = new THREE.BoxGeometry(
+        kind === "galinha" ? 0.08 : w * 0.2,
+        h * 0.46,
+        kind === "galinha" ? 0.08 : w * 0.2
+      );
+      const legMat = kind === "galinha" ? beakMat : bodyMat;
+      const legOffsets = kind === "galinha"
+        ? [
+            [-w * 0.22, h * 0.23, 0],
+            [w * 0.22, h * 0.23, 0]
+          ]
+        : [
+            [-w * 0.3, h * 0.23, d * 0.32],
+            [w * 0.3, h * 0.23, d * 0.32],
+            [-w * 0.3, h * 0.23, -d * 0.32],
+            [w * 0.3, h * 0.23, -d * 0.32]
+          ];
+
+      const legs = [];
+      legOffsets.forEach(([lx, ly, lz], idx) => {
+        const leg = new THREE.Mesh(legGeo, legMat);
         leg.position.set(lx, ly, lz);
         group.add(leg);
-      }
+        legs.push({ mesh: leg, phase: idx % 2 === 0 ? 0 : Math.PI });
+      });
 
       const spawnX = customPos ? customPos.x : (Math.random() - 0.5) * 28;
       const spawnZ = customPos ? customPos.z : (Math.random() - 0.5) * 28;
@@ -1018,7 +1101,9 @@ GAME_HTML = """
         hp: kind === "galinha" ? 2 : kind === "porco" ? 4 : 6,
         moveTimer: Math.random() * 2 + 0.8,
         walking: false,
-        speed: kind === "galinha" ? 1.9 : 1.15
+        speed: kind === "galinha" ? 1.9 : 1.15,
+        legs,
+        walkCycle: 0
       };
 
       group.traverse((child) => {
@@ -1463,10 +1548,10 @@ GAME_HTML = """
 
         if (breakProgress >= blk.userData.hp) {
           const bType = blk.userData.type;
+          const dropPos = blk.position.clone();
           removeBlock(blk);
-          inventory[bType] = (inventory[bType] ?? 0) + 1;
-          renderHotbar();
-          showStatus(`+1 ${getItemMeta(bType).label} guardado no inventário!`);
+          spawnDroppedItem(dropPos.x, dropPos.y, dropPos.z, bType);
+          showStatus(`${getItemMeta(bType).label} dropou no chão — chegue perto para pegar!`);
           breakingBlock = null;
           breakProgress = 0;
           breakBarWrap.style.display = "none";
@@ -1498,8 +1583,17 @@ GAME_HTML = """
           if (!hasTrunkAhead) {
             mob.position.x = nextX;
             mob.position.z = nextZ;
+            mob.userData.walkCycle += dt * (mob.userData.kind === "galinha" ? 14 : 9);
           } else {
             mob.rotation.y += Math.PI * 0.6;
+          }
+        }
+
+        for (const leg of mob.userData.legs) {
+          if (mob.userData.walking) {
+            leg.mesh.rotation.x = Math.sin(mob.userData.walkCycle + leg.phase) * 0.65;
+          } else {
+            leg.mesh.rotation.x = 0;
           }
         }
 
@@ -1514,6 +1608,7 @@ GAME_HTML = """
 
       updatePlayer(dt);
       updateBreaking(dt);
+      updateDroppedItems(dt);
       updateMobs(dt);
 
       renderer.render(scene, camera);
