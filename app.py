@@ -1058,7 +1058,10 @@ GAME_HTML = """
       fov: 75
     };
 
-    let dayPhase = 0.25;
+    const DAY_DURATION_SEC = 60;
+    const NIGHT_DURATION_SEC = 50;
+    const TOTAL_CYCLE_SEC = DAY_DURATION_SEC + NIGHT_DURATION_SEC;
+    let cycleElapsedSec = 0.25 * TOTAL_CYCLE_SEC;
 
     function isMenuOpen() {
       return isDead || inventoryOpen || settingsOpen;
@@ -1108,17 +1111,28 @@ GAME_HTML = """
     dirLight.shadow.camera.bottom = -sc;
     scene.add(dirLight);
 
+    function computeSunHeightFromElapsed(elapsedSec) {
+      const t = ((elapsedSec % TOTAL_CYCLE_SEC) + TOTAL_CYCLE_SEC) % TOTAL_CYCLE_SEC;
+      if (t < DAY_DURATION_SEC) {
+        const dayProgress = t / DAY_DURATION_SEC;
+        return Math.sin(dayProgress * Math.PI);
+      } else {
+        const nightProgress = (t - DAY_DURATION_SEC) / NIGHT_DURATION_SEC;
+        return -Math.sin(nightProgress * Math.PI);
+      }
+    }
+
     function updateDayNightCycle(dt) {
       if (settings.dayMode === "cycle") {
-        dayPhase = (dayPhase + dt * 0.025 * settings.cycleSpeed) % 1.0;
+        cycleElapsedSec = (cycleElapsedSec + dt * settings.cycleSpeed) % TOTAL_CYCLE_SEC;
       } else if (settings.dayMode === "day") {
-        dayPhase = 0.25;
+        cycleElapsedSec = DAY_DURATION_SEC * 0.5;
       } else if (settings.dayMode === "night") {
-        dayPhase = 0.75;
+        cycleElapsedSec = DAY_DURATION_SEC + NIGHT_DURATION_SEC * 0.5;
       }
 
-      const sunAngle = dayPhase * Math.PI * 2;
-      const sunHeight = Math.sin(sunAngle);
+      const sunHeight = computeSunHeightFromElapsed(cycleElapsedSec);
+      const sunAngle = (cycleElapsedSec / TOTAL_CYCLE_SEC) * Math.PI * 2;
       const sunHorizontal = Math.cos(sunAngle);
 
       dirLight.position.set(sunHorizontal * 42, Math.max(-12, sunHeight * 48), 22);
@@ -1243,7 +1257,7 @@ GAME_HTML = """
       settings.quality = "medium";
       settings.sensitivityMult = 1.0;
       settings.fov = 75;
-      dayPhase = 0.25;
+      cycleElapsedSec = DAY_DURATION_SEC * 0.5;
       applySettingsUIAndEngine();
       showStatus("Configurações restauradas!");
     });
