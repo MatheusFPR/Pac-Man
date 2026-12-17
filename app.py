@@ -22,7 +22,7 @@ st.markdown(
 st.title("🧱 Mundo Aberto de Blocos 3D")
 st.caption(
     "Clique para travar o mouse (ou arraste) | WASD/Setas: andar | Espaço: pular | "
-    "1-6/Scroll: trocar item | 0 ou X: desequipar | Botão Mochila / E / I: inventário"
+    "1-6/Scroll: trocar item | 0 ou X: desequipar | Botão Mochila / E / I: inventário e craft"
 )
 
 GAME_HTML = """
@@ -233,11 +233,17 @@ GAME_HTML = """
       color: #e2e8f0;
       margin-top: 2px;
       font-weight: 600;
+      text-align: center;
+      max-width: 54px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
+    /* Inventário + Crafting estilo Minecraft */
     #inventory-overlay {
       position: absolute;
       inset: 0;
-      background: rgba(9, 13, 22, 0.72);
+      background: rgba(9, 13, 22, 0.76);
       backdrop-filter: blur(3px);
       display: none;
       align-items: center;
@@ -247,18 +253,20 @@ GAME_HTML = """
     #inventory-overlay.open { display: flex; }
     #inventory-panel {
       background: #1e293b;
-      border: 2px solid #475569;
+      border: 2px solid #64748b;
       border-radius: 14px;
-      padding: 18px 20px;
-      width: 440px;
-      max-width: 92%;
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+      padding: 16px 18px;
+      width: 580px;
+      max-width: 95%;
+      max-height: 92%;
+      overflow-y: auto;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
     }
     #inventory-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
     #inventory-header h3 { font-size: 16px; color: #f8fafc; }
     #close-inv-btn {
@@ -270,10 +278,107 @@ GAME_HTML = """
       cursor: pointer;
       font-weight: 700;
     }
+    #craft-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .craft-section-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: #cbd5e1;
+      margin-bottom: 6px;
+    }
+    #craft-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 46px);
+      gap: 6px;
+    }
+    .craft-cell {
+      width: 46px;
+      height: 46px;
+      border-radius: 6px;
+      background: #1e293b;
+      border: 2px solid #475569;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 9px;
+      color: #e2e8f0;
+    }
+    .craft-cell:hover { border-color: #facc15; }
+    .craft-arrow {
+      font-size: 20px;
+      color: #94a3b8;
+      font-weight: 800;
+    }
+    #craft-result-slot {
+      width: 66px;
+      height: 66px;
+      border-radius: 8px;
+      background: #1e293b;
+      border: 2px solid #4ade80;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      cursor: pointer;
+      font-size: 10px;
+      font-weight: 700;
+      text-align: center;
+      padding: 4px;
+    }
+    #craft-result-slot.disabled {
+      border-color: #334155;
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    #craft-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .mini-action-btn {
+      background: #334155;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .mini-action-btn:hover { border-color: #4ade80; }
+    #quick-recipes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-bottom: 10px;
+    }
+    .recipe-chip {
+      background: #0f172a;
+      border: 1px solid #475569;
+      color: #e2e8f0;
+      border-radius: 999px;
+      padding: 4px 9px;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .recipe-chip:hover { border-color: #4ade80; color: #4ade80; }
     #unequip-btn {
       width: 100%;
-      margin-bottom: 12px;
-      padding: 8px 12px;
+      margin-bottom: 10px;
+      padding: 7px 10px;
       border-radius: 8px;
       border: 1px solid #64748b;
       background: #0f172a;
@@ -288,25 +393,25 @@ GAME_HTML = """
     }
     #inventory-grid {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 10px;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
     }
     .inv-item {
       background: #0f172a;
       border: 2px solid #334155;
       border-radius: 8px;
-      padding: 10px 6px;
+      padding: 8px 4px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 4px;
+      gap: 3px;
       cursor: pointer;
     }
     .inv-item:hover { border-color: #4ade80; }
     .inv-item.active { border-color: #4ade80; background: rgba(34, 197, 94, 0.16); }
     .inv-hint {
-      margin-top: 12px;
-      font-size: 12px;
+      margin-top: 10px;
+      font-size: 11px;
       color: #94a3b8;
       text-align: center;
     }
@@ -320,7 +425,7 @@ GAME_HTML = """
       <div><strong>Alvo:</strong> <span id="target-label">Nenhum</span></div>
       <div><strong>Na mão:</strong> <span id="active-item-label">Terra</span></div>
       <div><strong>Desequipar:</strong> tecla <strong>0</strong> / <strong>X</strong> ou clique no slot ativo</div>
-      <div><strong>Inventário:</strong> botão <strong>🎒</strong> ou tecla <strong>E</strong></div>
+      <div><strong>Inventário/Craft:</strong> botão <strong>🎒</strong> ou tecla <strong>E</strong></div>
     </div>
     <div id="status-banner"></div>
 
@@ -331,7 +436,7 @@ GAME_HTML = """
       </div>
       <div id="hotbar-wrap">
         <div id="hotbar"></div>
-        <button id="open-inv-btn" type="button" title="Abrir Inventário (E)">
+        <button id="open-inv-btn" type="button" title="Abrir Inventário e Craft (E)">
           <span style="font-size:20px;">🎒</span>
           <span>Inventário</span>
         </button>
@@ -341,12 +446,42 @@ GAME_HTML = """
     <div id="inventory-overlay">
       <div id="inventory-panel">
         <div id="inventory-header">
-          <h3>🎒 Inventário</h3>
+          <h3>🎒 Inventário & Construção (2x2)</h3>
           <button id="close-inv-btn" type="button">Fechar (E)</button>
         </div>
+
+        <div id="craft-top-row">
+          <div>
+            <div class="craft-section-title">Grade 2x2 (clique para colocar/tirar)</div>
+            <div id="craft-grid"></div>
+          </div>
+          <div class="craft-arrow">➔</div>
+          <div>
+            <div class="craft-section-title">Resultado</div>
+            <div id="craft-result-slot" class="disabled">
+              <span id="craft-result-icon" style="font-size:20px;">—</span>
+              <span id="craft-result-label">Vazio</span>
+            </div>
+          </div>
+          <div id="craft-actions">
+            <button id="clear-craft-btn" class="mini-action-btn" type="button">Limpar Grade</button>
+          </div>
+        </div>
+
+        <div id="quick-recipes">
+          <button class="recipe-chip" type="button" data-recipe="planks">+ Tábuas (1 Madeira)</button>
+          <button class="recipe-chip" type="button" data-recipe="stick">+ Gravetos (2 Tábuas)</button>
+          <button class="recipe-chip" type="button" data-recipe="wood_pickaxe">+ Picareta Madeira</button>
+          <button class="recipe-chip" type="button" data-recipe="stone_pickaxe">+ Picareta Pedra</button>
+          <button class="recipe-chip" type="button" data-recipe="iron_pickaxe">+ Picareta Ferro</button>
+          <button class="recipe-chip" type="button" data-recipe="wood_axe">+ Machado Madeira</button>
+          <button class="recipe-chip" type="button" data-recipe="stone_axe">+ Machado Pedra</button>
+          <button class="recipe-chip" type="button" data-recipe="iron_axe">+ Machado Ferro</button>
+        </div>
+
         <button id="unequip-btn" type="button">✋ Mão Vazia (Desequipar item — tecla 0 / X)</button>
         <div id="inventory-grid"></div>
-        <div class="inv-hint">Clique em um item para equipar na barra inferior e segurar na mão</div>
+        <div class="inv-hint">Clique em um item abaixo para equipar na barra; clique na grade 2x2 para montar receitas</div>
       </div>
     </div>
   </div>
@@ -364,6 +499,11 @@ GAME_HTML = """
     const hungerBar = document.getElementById("hunger-bar");
     const openInvBtn = document.getElementById("open-inv-btn");
     const unequipBtn = document.getElementById("unequip-btn");
+    const clearCraftBtn = document.getElementById("clear-craft-btn");
+    const craftGridEl = document.getElementById("craft-grid");
+    const craftResultSlot = document.getElementById("craft-result-slot");
+    const craftResultIcon = document.getElementById("craft-result-icon");
+    const craftResultLabel = document.getElementById("craft-result-label");
     const inventoryOverlay = document.getElementById("inventory-overlay");
     const inventoryGrid = document.getElementById("inventory-grid");
     const closeInvBtn = document.getElementById("close-inv-btn");
@@ -395,9 +535,7 @@ GAME_HTML = """
       ctx.fillStyle = "#111827";
       for (let y = 0; y < shape.length; y++) {
         for (let x = 0; x < 8; x++) {
-          if (shape[y][x] === "1") {
-            ctx.fillRect(x, y, 1, 1);
-          }
+          if (shape[y][x] === "1") ctx.fillRect(x, y, 1, 1);
         }
       }
 
@@ -411,7 +549,6 @@ GAME_HTML = """
             shape[y][x + 1] === "1"
           );
           if (!isInner) continue;
-
           if (state === "full" || (state === "half" && x <= 3)) {
             ctx.fillStyle = (x === 2 && y === 2) ? "#fca5a5" : "#ef4444";
           } else {
@@ -469,7 +606,6 @@ GAME_HTML = """
         const st = val >= 2 ? "full" : val === 1 ? "half" : "empty";
         heartsBar.appendChild(makeHeartCanvas(st));
       }
-
       hungerBar.innerHTML = "";
       for (let i = 0; i < 10; i++) {
         const val = hunger - i * 2;
@@ -481,13 +617,23 @@ GAME_HTML = """
     renderVitals();
 
     const ITEM_CATALOG = [
-      { id: "dirt", label: "Terra", color: "#854d0e", interactiveKind: null },
-      { id: "wood", label: "Madeira", color: "#92400e", interactiveKind: null },
-      { id: "leaves", label: "Folhas", color: "#15803d", interactiveKind: null },
-      { id: "stone", label: "Pedra", color: "#64748b", interactiveKind: null },
-      { id: "grass", label: "Grama", color: "#22c55e", interactiveKind: null },
-      { id: "chest", label: "Baú", color: "#d97706", interactiveKind: "chest" },
-      { id: "lever", label: "Alavanca", color: "#ef4444", interactiveKind: "lever" }
+      { id: "dirt", label: "Terra", color: "#854d0e", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
+      { id: "wood", label: "Madeira", color: "#92400e", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
+      { id: "leaves", label: "Folhas", color: "#15803d", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
+      { id: "stone", label: "Pedra", color: "#64748b", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
+      { id: "grass", label: "Grama", color: "#22c55e", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
+      { id: "coal_ore", label: "Min. Carvão", color: "#334155", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
+      { id: "iron_ore", label: "Min. Ferro", color: "#d6b49c", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
+      { id: "chest", label: "Baú", color: "#d97706", placeable: true, interactiveKind: "chest", toolType: null, miningMult: 1 },
+      { id: "lever", label: "Alavanca", color: "#ef4444", placeable: true, interactiveKind: "lever", toolType: null, miningMult: 1 },
+      { id: "planks", label: "Tábuas", color: "#b45309", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
+      { id: "stick", label: "Graveto", color: "#a16207", placeable: false, interactiveKind: null, toolType: null, miningMult: 1 },
+      { id: "wood_pickaxe", label: "Pic. Madeira", color: "#92400e", placeable: false, interactiveKind: null, toolType: "pickaxe", miningMult: 1.7 },
+      { id: "stone_pickaxe", label: "Pic. Pedra", color: "#94a3b8", placeable: false, interactiveKind: null, toolType: "pickaxe", miningMult: 2.5 },
+      { id: "iron_pickaxe", label: "Pic. Ferro", color: "#e2e8f0", placeable: false, interactiveKind: null, toolType: "pickaxe", miningMult: 3.6 },
+      { id: "wood_axe", label: "Mach. Madeira", color: "#78350f", placeable: false, interactiveKind: null, toolType: "axe", miningMult: 1.8 },
+      { id: "stone_axe", label: "Mach. Pedra", color: "#64748b", placeable: false, interactiveKind: null, toolType: "axe", miningMult: 2.6 },
+      { id: "iron_axe", label: "Mach. Ferro", color: "#cbd5e1", placeable: false, interactiveKind: null, toolType: "axe", miningMult: 3.8 }
     ];
 
     const inventory = {
@@ -496,13 +642,24 @@ GAME_HTML = """
       leaves: 16,
       stone: 12,
       grass: 16,
+      coal_ore: 0,
+      iron_ore: 0,
       chest: 2,
-      lever: 2
+      lever: 2,
+      planks: 0,
+      stick: 0,
+      wood_pickaxe: 0,
+      stone_pickaxe: 0,
+      iron_pickaxe: 0,
+      wood_axe: 0,
+      stone_axe: 0,
+      iron_axe: 0
     };
 
     let hotbarIds = ["dirt", "wood", "stone", "grass", "chest", "lever"];
     let selectedSlot = 0;
     let inventoryOpen = false;
+    let craftGrid = [null, null, null, null];
 
     function getItemMeta(id) {
       return ITEM_CATALOG.find((item) => item.id === id) || ITEM_CATALOG[0];
@@ -594,10 +751,20 @@ GAME_HTML = """
           ctx.fillRect(x, 0, 1, 16);
         }
       }
-      ctx.fillStyle = "#45240d";
-      for (let y = 2; y < 16; y += 5) {
-        ctx.fillRect((y * 3) % 15, y, 2, 1);
-      }
+    });
+
+    const planksTex = makePixelTexture((ctx) => {
+      ctx.fillStyle = "#b45309";
+      ctx.fillRect(0, 0, 16, 16);
+      ctx.fillStyle = "#78350f";
+      ctx.fillRect(0, 3, 16, 1);
+      ctx.fillRect(0, 7, 16, 1);
+      ctx.fillRect(0, 11, 16, 1);
+      ctx.fillRect(0, 15, 16, 1);
+      ctx.fillRect(7, 0, 1, 3);
+      ctx.fillRect(3, 4, 1, 3);
+      ctx.fillRect(11, 8, 1, 3);
+      ctx.fillRect(5, 12, 1, 3);
     });
 
     const leavesTex = makePixelTexture((ctx) => {
@@ -623,6 +790,25 @@ GAME_HTML = """
       }
     });
 
+    function makeOreTex(speckColor) {
+      return makePixelTexture((ctx) => {
+        ctx.fillStyle = "#64748b";
+        ctx.fillRect(0, 0, 16, 16);
+        for (let i = 0; i < 32; i++) {
+          ctx.fillStyle = i % 2 === 0 ? "#475569" : "#94a3b8";
+          ctx.fillRect((i * 7) % 16, (i * 5) % 16, 2, 2);
+        }
+        const spots = [[3, 3], [4, 4], [10, 4], [11, 5], [5, 10], [6, 11], [11, 11], [12, 10]];
+        ctx.fillStyle = speckColor;
+        for (const [sx, sy] of spots) {
+          ctx.fillRect(sx, sy, 2, 2);
+        }
+      });
+    }
+
+    const coalOreTex = makeOreTex("#1e293b");
+    const ironOreTex = makeOreTex("#e7c6a8");
+
     const BLOCK_SIZE = 1;
     const blockGeo = new THREE.BoxGeometry(BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE);
     const dropGeo = new THREE.BoxGeometry(0.3, 0.3, 0.3);
@@ -640,10 +826,20 @@ GAME_HTML = """
       grass: grassMaterials,
       dirt: new THREE.MeshLambertMaterial({ map: dirtTex }),
       stone: new THREE.MeshLambertMaterial({ map: stoneTex }),
+      coal_ore: new THREE.MeshLambertMaterial({ map: coalOreTex }),
+      iron_ore: new THREE.MeshLambertMaterial({ map: ironOreTex }),
       wood: new THREE.MeshLambertMaterial({ map: woodTex }),
+      planks: new THREE.MeshLambertMaterial({ map: planksTex }),
       leaves: new THREE.MeshLambertMaterial({ map: leavesTex }),
       chest: new THREE.MeshLambertMaterial({ color: 0xd97706 }),
-      lever: new THREE.MeshLambertMaterial({ color: 0xef4444 })
+      lever: new THREE.MeshLambertMaterial({ color: 0xef4444 }),
+      stick: new THREE.MeshLambertMaterial({ color: 0xa16207 }),
+      wood_pickaxe: new THREE.MeshLambertMaterial({ color: 0x92400e }),
+      stone_pickaxe: new THREE.MeshLambertMaterial({ color: 0x94a3b8 }),
+      iron_pickaxe: new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }),
+      wood_axe: new THREE.MeshLambertMaterial({ color: 0x78350f }),
+      stone_axe: new THREE.MeshLambertMaterial({ color: 0x64748b }),
+      iron_axe: new THREE.MeshLambertMaterial({ color: 0xcbd5e1 })
     };
 
     const armPivot = new THREE.Group();
@@ -728,6 +924,135 @@ GAME_HTML = """
       updateHeldBlock();
     }
 
+    // Receitas da grade 2x2: [topLeft, topRight, bottomLeft, bottomRight]
+    const RECIPES = [
+      { id: "planks", label: "Tábuas", qty: 4, icon: "🪵", pattern: ["wood", null, null, null] },
+      { id: "stick", label: "Gravetos", qty: 4, icon: "🥢", pattern: ["planks", null, "planks", null] },
+      { id: "wood_pickaxe", label: "Pic. Madeira", qty: 1, icon: "⛏️", pattern: ["planks", "planks", null, "stick"] },
+      { id: "stone_pickaxe", label: "Pic. Pedra", qty: 1, icon: "⛏️", pattern: ["stone", "stone", null, "stick"] },
+      { id: "iron_pickaxe", label: "Pic. Ferro", qty: 1, icon: "⛏️", pattern: ["iron_ore", "iron_ore", null, "stick"] },
+      { id: "wood_axe", label: "Mach. Madeira", qty: 1, icon: "🪓", pattern: ["planks", "planks", "stick", null] },
+      { id: "stone_axe", label: "Mach. Pedra", qty: 1, icon: "🪓", pattern: ["stone", "stone", "stick", null] },
+      { id: "iron_axe", label: "Mach. Ferro", qty: 1, icon: "🪓", pattern: ["iron_ore", "iron_ore", "stick", null] }
+    ];
+
+    function findMatchingRecipe() {
+      return RECIPES.find((r) =>
+        r.pattern.every((req, i) => craftGrid[i] === req)
+      ) || null;
+    }
+
+    function returnCraftGridToInventory() {
+      for (let i = 0; i < craftGrid.length; i++) {
+        if (craftGrid[i]) {
+          inventory[craftGrid[i]] = (inventory[craftGrid[i]] ?? 0) + 1;
+          craftGrid[i] = null;
+        }
+      }
+    }
+
+    function renderCraftGrid() {
+      craftGridEl.innerHTML = "";
+      craftGrid.forEach((itemId, idx) => {
+        const cell = document.createElement("div");
+        cell.className = "craft-cell";
+        if (itemId) {
+          const meta = getItemMeta(itemId);
+          cell.innerHTML = `
+            <div style="width:18px;height:18px;border-radius:3px;background:${meta.color};border:1px solid rgba(255,255,255,0.35);"></div>
+            <span style="font-size:8px;margin-top:2px;">${meta.label.slice(0, 7)}</span>
+          `;
+        } else {
+          cell.textContent = "+";
+        }
+        cell.addEventListener("click", () => {
+          if (craftGrid[idx]) {
+            const retId = craftGrid[idx];
+            craftGrid[idx] = null;
+            inventory[retId] = (inventory[retId] ?? 0) + 1;
+            renderCraftGrid();
+            renderHotbar();
+            renderInventory();
+          } else {
+            const equipId = selectedSlot !== -1 ? hotbarIds[selectedSlot] : "planks";
+            if ((inventory[equipId] ?? 0) > 0) {
+              inventory[equipId] -= 1;
+              craftGrid[idx] = equipId;
+              renderCraftGrid();
+              renderHotbar();
+              renderInventory();
+            } else {
+              showStatus(`Sem ${getItemMeta(equipId).label} para colocar na grade`);
+            }
+          }
+        });
+        craftGridEl.appendChild(cell);
+      });
+
+      const match = findMatchingRecipe();
+      if (match) {
+        craftResultSlot.classList.remove("disabled");
+        craftResultIcon.textContent = match.icon;
+        craftResultLabel.textContent = `${match.label} x${match.qty}`;
+      } else {
+        craftResultSlot.classList.add("disabled");
+        craftResultIcon.textContent = "—";
+        craftResultLabel.textContent = "Vazio";
+      }
+    }
+
+    craftResultSlot.addEventListener("click", () => {
+      const match = findMatchingRecipe();
+      if (!match) return;
+      craftGrid = [null, null, null, null];
+      inventory[match.id] = (inventory[match.id] ?? 0) + match.qty;
+      if (!hotbarIds.includes(match.id)) {
+        const targetIdx = selectedSlot === -1 ? 0 : selectedSlot;
+        hotbarIds[targetIdx] = match.id;
+        selectedSlot = targetIdx;
+      }
+      renderCraftGrid();
+      renderHotbar();
+      renderInventory();
+      showStatus(`Construiu ${match.label} x${match.qty}!`);
+    });
+
+    clearCraftBtn.addEventListener("click", () => {
+      returnCraftGridToInventory();
+      renderCraftGrid();
+      renderHotbar();
+      renderInventory();
+    });
+
+    document.querySelectorAll(".recipe-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const rec = RECIPES.find((r) => r.id === btn.dataset.recipe);
+        if (!rec) return;
+        returnCraftGridToInventory();
+
+        const needed = {};
+        for (const req of rec.pattern) {
+          if (req) needed[req] = (needed[req] ?? 0) + 1;
+        }
+        for (const [k, q] of Object.entries(needed)) {
+          if ((inventory[k] ?? 0) < q) {
+            showStatus(`Falta ${getItemMeta(k).label} para montar ${rec.label}`);
+            renderCraftGrid();
+            renderHotbar();
+            renderInventory();
+            return;
+          }
+        }
+        for (const [k, q] of Object.entries(needed)) {
+          inventory[k] -= q;
+        }
+        craftGrid = [...rec.pattern];
+        renderCraftGrid();
+        renderHotbar();
+        renderInventory();
+      });
+    });
+
     function renderInventory() {
       inventoryGrid.innerHTML = "";
       const activeId = selectedSlot === -1 ? null : hotbarIds[selectedSlot];
@@ -736,9 +1061,9 @@ GAME_HTML = """
         const card = document.createElement("div");
         card.className = "inv-item" + (item.id === activeId ? " active" : "");
         card.innerHTML = `
-          <div class="slot-swatch" style="background:${item.color}; width:30px; height:30px;"></div>
-          <div style="font-size:12px; font-weight:700;">${item.label}</div>
-          <div style="font-size:11px; color:#cbd5e1;">Qtd: ${count}</div>
+          <div class="slot-swatch" style="background:${item.color}; width:24px; height:24px;"></div>
+          <div style="font-size:10px; font-weight:700; text-align:center;">${item.label}</div>
+          <div style="font-size:10px; color:#cbd5e1;">Qtd: ${count}</div>
         `;
         card.addEventListener("click", () => {
           const existingIdx = hotbarIds.indexOf(item.id);
@@ -764,6 +1089,7 @@ GAME_HTML = """
         if (document.pointerLockElement) {
           document.exitPointerLock?.();
         }
+        renderCraftGrid();
         renderInventory();
       }
     }
@@ -799,12 +1125,20 @@ GAME_HTML = """
       );
     }
 
+    function undergroundOreType(x, y, z) {
+      const n = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
+      const frac = n - Math.floor(n);
+      if (frac > 0.91) return "iron_ore";
+      if (frac > 0.78) return "coal_ore";
+      return "stone";
+    }
+
     function getSurfaceYAt(x, z) {
       const rx = Math.round(x);
       const rz = Math.round(z);
       const baseH = terrainHeight(rx, rz);
       let topY = baseH + 0.5;
-      for (let y = baseH + 10; y >= baseH - 2; y--) {
+      for (let y = baseH + 10; y >= baseH - 7; y--) {
         if (blockMap.has(blockKey(rx, y, rz))) {
           topY = Math.max(topY, y + 0.5);
           break;
@@ -875,7 +1209,10 @@ GAME_HTML = """
 
       const mat = interactiveKind === "lever"
         ? materials.lever.clone()
-        : materials[type];
+        : (materials[type] || materials.dirt);
+
+      const isStoneLike = type === "stone" || type === "coal_ore" || type === "iron_ore";
+      const isWoodLike = type === "wood" || type === "planks" || type === "leaves";
 
       const mesh = new THREE.Mesh(blockGeo, mat);
       mesh.position.set(rx, ry, rz);
@@ -884,7 +1221,8 @@ GAME_HTML = """
       mesh.userData = {
         isBlock: true,
         type,
-        hp: type === "stone" ? 1.15 : type === "wood" ? 0.85 : 0.6,
+        favoredTool: isStoneLike ? "pickaxe" : (isWoodLike ? "axe" : null),
+        hp: isStoneLike ? 1.4 : (isWoodLike ? 0.9 : 0.6),
         interactiveKind,
         toggled: false
       };
@@ -928,6 +1266,10 @@ GAME_HTML = """
       for (let z = -WORLD_RADIUS; z <= WORLD_RADIUS; z++) {
         const h = terrainHeight(x, z);
         addBlock(x, h, z, "grass");
+        addBlock(x, h - 1, z, "dirt");
+        for (let y = h - 2; y >= h - 6; y--) {
+          addBlock(x, y, z, undergroundOreType(x, y, z));
+        }
       }
     }
 
@@ -1061,7 +1403,6 @@ GAME_HTML = """
         }
       }
 
-      // Galinha tem 2 patas; porco e vaca têm 4 patas
       const legGeo = new THREE.BoxGeometry(
         kind === "galinha" ? 0.08 : w * 0.2,
         h * 0.46,
@@ -1231,6 +1572,15 @@ GAME_HTML = """
     let breakingBlock = null;
     let breakProgress = 0;
 
+    function getMiningSpeedMultiplier(blk) {
+      if (selectedSlot === -1) return 1;
+      const itemId = hotbarIds[selectedSlot];
+      if ((inventory[itemId] ?? 0) <= 0) return 1;
+      const meta = getItemMeta(itemId);
+      if (!meta.toolType) return 1;
+      return blk.userData.favoredTool === meta.toolType ? meta.miningMult : meta.miningMult * 0.8;
+    }
+
     function swingHit() {
       triggerArmSwing();
       const target = getAimTarget();
@@ -1238,7 +1588,8 @@ GAME_HTML = """
 
       if (target.kind === "mob") {
         const mob = target.mob;
-        mob.userData.hp -= 1;
+        const dmg = (selectedSlot !== -1 && getItemMeta(hotbarIds[selectedSlot]).toolType === "axe") ? 2 : 1;
+        mob.userData.hp -= dmg;
 
         const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
         mob.position.x += forward.x * 0.55;
@@ -1305,9 +1656,14 @@ GAME_HTML = """
           return;
         }
 
+        const itemId = hotbarIds[selectedSlot];
+        const item = getItemMeta(itemId);
+        if (!item.placeable) {
+          showStatus(`${item.label} não é um bloco para colocar`);
+          return;
+        }
+
         if (target.normal) {
-          const itemId = hotbarIds[selectedSlot];
-          const item = getItemMeta(itemId);
           if ((inventory[itemId] ?? 0) <= 0) {
             showStatus(`Sem ${item.label} no inventário!`);
             return;
@@ -1449,9 +1805,9 @@ GAME_HTML = """
         }
       }
 
-      const fallbackFloor = terrainHeight(Math.round(camera.position.x), Math.round(camera.position.z)) + 0.5 + EYE_OFFSET;
-      if (camera.position.y < fallbackFloor - 4) {
-        camera.position.y = fallbackFloor;
+      const fallbackFloor = terrainHeight(Math.round(camera.position.x), Math.round(camera.position.z)) - 6;
+      if (camera.position.y < fallbackFloor) {
+        camera.position.y = terrainHeight(Math.round(camera.position.x), Math.round(camera.position.z)) + 0.5 + EYE_OFFSET;
         velY = 0;
         grounded = true;
       }
@@ -1539,7 +1895,7 @@ GAME_HTML = """
           breakingBlock = blk;
           breakProgress = 0;
         }
-        breakProgress += dt;
+        breakProgress += dt * getMiningSpeedMultiplier(blk);
         breakBarWrap.style.display = "block";
         const ratio = Math.min(1, breakProgress / blk.userData.hp);
         breakBar.style.width = `${ratio * 100}%`;
