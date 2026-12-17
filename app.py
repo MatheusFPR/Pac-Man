@@ -21,7 +21,7 @@ st.markdown(
 
 st.title("🧱 Mundo Aberto de Blocos 3D")
 st.caption(
-    "Clique para travar o mouse (ou mova sobre a tela) | WASD/Setas: andar | Espaço: pular | "
+    "Clique para travar o mouse (ou mova sobre a tela) | WASD/Setas: andar/nadar | Espaço: pular/subir | "
     "1-6/Scroll: trocar item | 0 ou X: desequipar | E: inventário/craft | Botão direito na Bancada: 3x3"
 )
 
@@ -46,6 +46,17 @@ GAME_HTML = """
       overflow: hidden;
       border: 2px solid #1e293b;
     }
+    #underwater-tint {
+      position: absolute;
+      inset: 0;
+      background: rgba(2, 132, 199, 0.28);
+      box-shadow: inset 0 0 80px rgba(3, 105, 161, 0.65);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.18s ease;
+      z-index: 6;
+    }
+    #underwater-tint.active { opacity: 1; }
     #crosshair {
       position: absolute;
       top: 50%;
@@ -99,7 +110,7 @@ GAME_HTML = """
     }
     #status-banner {
       position: absolute;
-      bottom: 118px;
+      bottom: 136px;
       left: 50%;
       transform: translateX(-50%);
       background: rgba(15, 23, 42, 0.9);
@@ -144,6 +155,33 @@ GAME_HTML = """
       align-items: stretch;
       gap: 6px;
       z-index: 15;
+    }
+    #oxygen-wrap {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #7dd3fc;
+    }
+    #oxygen-wrap.active { display: flex; }
+    #oxygen-track {
+      flex: 1;
+      height: 8px;
+      background: rgba(15, 23, 42, 0.95);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+    #oxygen-fill {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, #0284c7, #38bdf8);
+      transition: width 0.1s linear;
     }
     #vitals-row {
       display: flex;
@@ -508,11 +546,13 @@ GAME_HTML = """
 </head>
 <body>
   <div id="game-container">
+    <div id="underwater-tint"></div>
     <div id="crosshair"></div>
     <div id="break-bar-wrap"><div id="break-bar"></div></div>
     <div id="hud">
       <div><strong>Alvo:</strong> <span id="target-label">Nenhum</span></div>
       <div><strong>Na mão:</strong> <span id="active-item-label">Terra</span></div>
+      <div><strong>Estado:</strong> <span id="swim-state-label">Em terra</span></div>
       <div><strong>Horário:</strong> <span id="time-of-day-label">☀️ Dia</span></div>
       <div><strong>Bancada/Inv:</strong> botão <strong>🎒</strong> ou tecla <strong>E</strong></div>
     </div>
@@ -520,6 +560,11 @@ GAME_HTML = """
     <div id="status-banner"></div>
 
     <div id="bottom-ui">
+      <div id="oxygen-wrap">
+        <span>💧 Oxigênio</span>
+        <div id="oxygen-track"><div id="oxygen-fill"></div></div>
+        <span id="oxygen-pct">100%</span>
+      </div>
       <div id="vitals-row">
         <div id="hearts-bar" class="vital-bar" title="Vida (10 corações)"></div>
         <div id="hunger-bar" class="vital-bar" title="Fome"></div>
@@ -646,12 +691,17 @@ GAME_HTML = """
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
   <script>
     const container = document.getElementById("game-container");
+    const underwaterTint = document.getElementById("underwater-tint");
     const targetLabel = document.getElementById("target-label");
     const activeItemLabel = document.getElementById("active-item-label");
+    const swimStateLabel = document.getElementById("swim-state-label");
     const timeOfDayLabel = document.getElementById("time-of-day-label");
     const statusBanner = document.getElementById("status-banner");
     const breakBarWrap = document.getElementById("break-bar-wrap");
     const breakBar = document.getElementById("break-bar");
+    const oxygenWrap = document.getElementById("oxygen-wrap");
+    const oxygenFill = document.getElementById("oxygen-fill");
+    const oxygenPct = document.getElementById("oxygen-pct");
     const hotbarEl = document.getElementById("hotbar");
     const heartsBar = document.getElementById("hearts-bar");
     const hungerBar = document.getElementById("hunger-bar");
@@ -685,6 +735,10 @@ GAME_HTML = """
     let health = 20;
     let hunger = 20;
     let hungerDrainAccum = 0;
+
+    const MAX_OXYGEN = 100;
+    let oxygen = MAX_OXYGEN;
+    let drownDamageAccum = 0;
 
     function makeHeartCanvas(state) {
       const c = document.createElement("canvas");
@@ -786,7 +840,17 @@ GAME_HTML = """
       }
     }
 
+    function updateOxygenUI(submerged) {
+      const pct = Math.max(0, Math.min(100, Math.round((oxygen / MAX_OXYGEN) * 100)));
+      oxygenFill.style.width = `${pct}%`;
+      oxygenPct.textContent = `${pct}%`;
+      const showOxy = submerged || oxygen < MAX_OXYGEN;
+      oxygenWrap.classList.toggle("active", showOxy);
+      underwaterTint.classList.toggle("active", submerged);
+    }
+
     renderVitals();
+    updateOxygenUI(false);
 
     const ITEM_CATALOG = [
       { id: "dirt", label: "Terra", color: "#854d0e", placeable: true, interactiveKind: null, toolType: null, miningMult: 1 },
@@ -1558,7 +1622,6 @@ GAME_HTML = """
 
     renderHotbar();
 
-    // --- SISTEMA OTIMIZADO DE BLOCOS, ÁGUA E GRAMA ALTA ---
     const blockDataMap = new Map();
     const waterCoords = [];
     const tallGrassMap = new Map();
@@ -1948,6 +2011,10 @@ GAME_HTML = """
       camera.position.set(startX, terrainHeight(startX, startZ) + 0.5 + EYE_OFFSET, startZ);
       velY = 0;
       grounded = false;
+      oxygen = MAX_OXYGEN;
+      health = 20;
+      renderVitals();
+      updateOxygenUI(false);
       showStatus("Voltou ao spawn!");
     }
 
@@ -2475,9 +2542,12 @@ GAME_HTML = """
     }
 
     function resolveVerticalCollisions(dt, inWater) {
-      const effGravity = inWater ? GRAVITY * 0.35 : GRAVITY;
-      const maxFall = inWater ? -5.0 : TERMINAL_VELOCITY;
+      const effGravity = inWater ? GRAVITY * 0.25 : GRAVITY;
+      const maxFall = inWater ? -3.4 : TERMINAL_VELOCITY;
       velY = Math.max(maxFall, velY - effGravity * dt);
+      if (inWater) {
+        velY *= Math.pow(0.18, dt);
+      }
       camera.position.y += velY * dt;
       grounded = false;
 
@@ -2528,19 +2598,56 @@ GAME_HTML = """
       }
     }
 
-    function isPlayerInWater() {
+    function getWaterSurfaceAtPlayer() {
       const rx = Math.round(camera.position.x);
       const rz = Math.round(camera.position.z);
-      const feetY = camera.position.y - EYE_OFFSET;
       const wLevel = waterLevelForCell(rx, rz);
-      return wLevel !== null && feetY <= wLevel + 0.35;
+      if (wLevel === null) return null;
+      return wLevel + 0.35;
+    }
+
+    function updateOxygenAndWaterState(dt) {
+      const rx = Math.round(camera.position.x);
+      const rz = Math.round(camera.position.z);
+      const wLevel = waterLevelForCell(rx, rz);
+      const feetY = camera.position.y - EYE_OFFSET;
+
+      const inWater = wLevel !== null && feetY <= wLevel + 0.35;
+      const submerged = wLevel !== null && camera.position.y < wLevel + 0.32;
+
+      if (submerged) {
+        swimStateLabel.textContent = "🌊 Submerso";
+        oxygen = Math.max(0, oxygen - 14 * dt);
+        if (oxygen <= 0) {
+          drownDamageAccum += dt;
+          if (drownDamageAccum >= 1.1 && health > 1) {
+            drownDamageAccum = 0;
+            health = Math.max(1, health - 2);
+            renderVitals();
+            showStatus("💧 Sem oxigênio! Suba para respirar!");
+          }
+        } else {
+          drownDamageAccum = 0;
+        }
+      } else if (inWater) {
+        swimStateLabel.textContent = "🏊 Nadando";
+        drownDamageAccum = 0;
+        oxygen = Math.min(MAX_OXYGEN, oxygen + 38 * dt);
+      } else {
+        swimStateLabel.textContent = "Em terra";
+        drownDamageAccum = 0;
+        oxygen = Math.min(MAX_OXYGEN, oxygen + 42 * dt);
+      }
+
+      updateOxygenUI(submerged);
+      return { inWater, submerged };
     }
 
     function updatePlayer(dt) {
       if (isMenuOpen()) return;
 
-      const inWater = isPlayerInWater();
-      const speed = inWater ? 3.8 : 6.0;
+      const { inWater } = updateOxygenAndWaterState(dt);
+      const speed = inWater ? 3.5 : 6.0;
       const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
       const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
 
@@ -2557,7 +2664,7 @@ GAME_HTML = """
         resolveHorizontalCollisions("x");
         camera.position.z += move.z;
         resolveHorizontalCollisions("z");
-        walkBobTime += dt * 9;
+        walkBobTime += dt * (inWater ? 5.5 : 9);
 
         hungerDrainAccum += dt;
         if (hungerDrainAccum >= 22 && hunger > 0) {
@@ -2569,10 +2676,15 @@ GAME_HTML = """
 
       resolveVerticalCollisions(dt, inWater);
 
-      if (keys["Space"] && (grounded || inWater)) {
-        velY = inWater ? 4.4 : JUMP_VELOCITY;
-        grounded = false;
-        hungerDrainAccum += 0.6;
+      if (keys["Space"]) {
+        if (inWater) {
+          velY = Math.min(3.8, velY + 13.5 * dt);
+          grounded = false;
+        } else if (grounded) {
+          velY = JUMP_VELOCITY;
+          grounded = false;
+          hungerDrainAccum += 0.6;
+        }
       }
 
       let swingPitch = 0;
@@ -2587,7 +2699,7 @@ GAME_HTML = """
         swingZ = -arc * 0.14;
       }
 
-      const bobY = isMoving && grounded ? Math.sin(walkBobTime) * 0.025 : 0;
+      const bobY = isMoving ? Math.sin(walkBobTime) * (inWater ? 0.016 : 0.025) : 0;
       armPivot.position.set(0.46, -0.36 + bobY, -0.58 + swingZ);
       armPivot.rotation.set(0.15 + swingPitch, -0.25 + swingYaw, 0.08);
     }
