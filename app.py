@@ -22,7 +22,7 @@ st.markdown(
 st.title("🧱 Mundo Aberto de Blocos 3D")
 st.caption(
     "Clique para travar o mouse (ou arraste para olhar) | WASD/Setas para andar | Espaço para pular | "
-    "Botão esquerdo: bater ou segurar para quebrar bloco | Botão direito: interagir ou colocar bloco"
+    "1-6 ou Scroll troca item | Botão esquerdo: bater/quebrar | Botão direito: colocar/interagir"
 )
 
 GAME_HTML = """
@@ -41,7 +41,7 @@ GAME_HTML = """
     #game-container {
       position: relative;
       width: 100%;
-      height: 640px;
+      height: 650px;
       border-radius: 12px;
       overflow: hidden;
       border: 2px solid #1e293b;
@@ -79,19 +79,20 @@ GAME_HTML = """
     }
     #status-banner {
       position: absolute;
-      bottom: 18px;
+      bottom: 84px;
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(15, 23, 42, 0.88);
+      background: rgba(15, 23, 42, 0.9);
       border: 1px solid rgba(250, 204, 21, 0.5);
       color: #fde047;
-      padding: 8px 18px;
+      padding: 7px 16px;
       border-radius: 999px;
       font-size: 13px;
       z-index: 10;
       pointer-events: none;
       opacity: 0;
       transition: opacity 0.2s ease;
+      white-space: nowrap;
     }
     #status-banner.show { opacity: 1; }
     #break-bar-wrap {
@@ -113,6 +114,63 @@ GAME_HTML = """
       height: 100%;
       background: #4ade80;
     }
+    #hotbar {
+      position: absolute;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 8px;
+      background: rgba(15, 23, 42, 0.86);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      padding: 8px 10px;
+      border-radius: 12px;
+      z-index: 15;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+    .slot {
+      position: relative;
+      width: 54px;
+      height: 54px;
+      border-radius: 8px;
+      background: rgba(30, 41, 59, 0.85);
+      border: 2px solid #334155;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.1s ease, border-color 0.12s ease, background 0.12s ease;
+    }
+    .slot:hover {
+      border-color: #94a3b8;
+    }
+    .slot.active {
+      border-color: #4ade80;
+      background: rgba(34, 197, 94, 0.18);
+      transform: translateY(-3px);
+    }
+    .slot-key {
+      position: absolute;
+      top: 3px;
+      left: 5px;
+      font-size: 10px;
+      font-weight: 700;
+      color: #94a3b8;
+    }
+    .slot-swatch {
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      margin-top: 4px;
+    }
+    .slot-name {
+      font-size: 9.5px;
+      color: #e2e8f0;
+      margin-top: 2px;
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
@@ -121,21 +179,61 @@ GAME_HTML = """
     <div id="break-bar-wrap"><div id="break-bar"></div></div>
     <div id="hud">
       <div><strong>Alvo:</strong> <span id="target-label">Nenhum</span></div>
+      <div><strong>Item ativo:</strong> <span id="active-item-label">Terra</span></div>
       <div><strong>Interações:</strong> <span id="interact-count">0</span></div>
       <div><strong>Mobs:</strong> Porco, Galinha, Vaca</div>
-      <div><strong>Física:</strong> Colisão com blocos ativa</div>
     </div>
     <div id="status-banner"></div>
+    <div id="hotbar"></div>
   </div>
 
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
   <script>
     const container = document.getElementById("game-container");
     const targetLabel = document.getElementById("target-label");
+    const activeItemLabel = document.getElementById("active-item-label");
     const interactCountEl = document.getElementById("interact-count");
     const statusBanner = document.getElementById("status-banner");
     const breakBarWrap = document.getElementById("break-bar-wrap");
     const breakBar = document.getElementById("break-bar");
+    const hotbarEl = document.getElementById("hotbar");
+
+    const HOTBAR_ITEMS = [
+      { id: "dirt", label: "Terra", color: "#854d0e", interactiveKind: null },
+      { id: "wood", label: "Madeira", color: "#92400e", interactiveKind: null },
+      { id: "stone", label: "Pedra", color: "#64748b", interactiveKind: null },
+      { id: "grass", label: "Grama", color: "#22c55e", interactiveKind: null },
+      { id: "chest", label: "Baú", color: "#d97706", interactiveKind: "chest" },
+      { id: "lever", label: "Alavanca", color: "#ef4444", interactiveKind: "lever" }
+    ];
+
+    let selectedSlot = 0;
+
+    function renderHotbar() {
+      hotbarEl.innerHTML = "";
+      HOTBAR_ITEMS.forEach((item, idx) => {
+        const slot = document.createElement("div");
+        slot.className = "slot" + (idx === selectedSlot ? " active" : "");
+        slot.innerHTML = `
+          <span class="slot-key">${idx + 1}</span>
+          <div class="slot-swatch" style="background:${item.color};"></div>
+          <span class="slot-name">${item.label}</span>
+        `;
+        slot.addEventListener("mousedown", (e) => {
+          e.stopPropagation();
+          selectSlot(idx);
+        });
+        hotbarEl.appendChild(slot);
+      });
+      activeItemLabel.textContent = HOTBAR_ITEMS[selectedSlot].label;
+    }
+
+    function selectSlot(idx) {
+      selectedSlot = ((idx % HOTBAR_ITEMS.length) + HOTBAR_ITEMS.length) % HOTBAR_ITEMS.length;
+      renderHotbar();
+    }
+
+    renderHotbar();
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x7dd3fc);
@@ -195,7 +293,11 @@ GAME_HTML = """
       const key = blockKey(rx, ry, rz);
       if (blockMap.has(key)) return blockMap.get(key);
 
-      const mesh = new THREE.Mesh(blockGeo, materials[type]);
+      const mat = interactiveKind === "lever"
+        ? materials.lever.clone()
+        : materials[type];
+
+      const mesh = new THREE.Mesh(blockGeo, mat);
       mesh.position.set(rx, ry, rz);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -260,7 +362,6 @@ GAME_HTML = """
 
     const startX = 0;
     const startZ = 8;
-    // camera.position representa o nível dos olhos; pés ficam ~1.65 abaixo
     const EYE_OFFSET = 1.65;
     const PLAYER_RADIUS = 0.34;
     const PLAYER_HEIGHT = 1.75;
@@ -425,7 +526,6 @@ GAME_HTML = """
     for (let i = 0; i < 3; i++) createMob("galinha");
     for (let i = 0; i < 3; i++) createMob("vaca");
 
-    // Controle de câmera com Pointer Lock + fallback de arraste
     let yaw = 0;
     let pitch = -0.04;
     const euler = new THREE.Euler(0, 0, 0, "YXZ");
@@ -464,11 +564,29 @@ GAME_HTML = """
     });
 
     const keys = {};
+    // Gravidade calibrada para queda natural e pulo equilibrado
+    const GRAVITY = 13.5;
+    const JUMP_VELOCITY = 6.4;
+    const TERMINAL_VELOCITY = -22.0;
+
     let velY = 0;
     let grounded = false;
 
-    window.addEventListener("keydown", (e) => { keys[e.code] = true; });
+    window.addEventListener("keydown", (e) => {
+      keys[e.code] = true;
+      if (e.code.startsWith("Digit")) {
+        const num = parseInt(e.code.replace("Digit", ""), 10);
+        if (num >= 1 && num <= HOTBAR_ITEMS.length) {
+          selectSlot(num - 1);
+        }
+      }
+    });
     window.addEventListener("keyup", (e) => { keys[e.code] = false; });
+
+    renderer.domElement.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      selectSlot(selectedSlot + (e.deltaY > 0 ? 1 : -1));
+    }, { passive: false });
 
     const raycaster = new THREE.Raycaster();
     const centerNDC = new THREE.Vector2(0, 0);
@@ -561,17 +679,23 @@ GAME_HTML = """
           blk.userData.toggled = !blk.userData.toggled;
           blk.scale.y = blk.userData.toggled ? 0.82 : 1.0;
           showStatus(blk.userData.toggled ? "Abriu o baú!" : "Fechou o baú!");
-        } else if (blk.userData.interactiveKind === "lever") {
+          return;
+        }
+        if (blk.userData.interactiveKind === "lever") {
           blk.userData.toggled = !blk.userData.toggled;
           blk.material.color.setHex(blk.userData.toggled ? 0x22c55e : 0xef4444);
           showStatus(blk.userData.toggled ? "Alavanca LIGADA!" : "Alavanca DESLIGADA!");
-        } else if (target.normal) {
+          return;
+        }
+
+        if (target.normal) {
+          const item = HOTBAR_ITEMS[selectedSlot];
           const px = Math.round(blk.position.x + target.normal.x);
           const py = Math.round(blk.position.y + target.normal.y);
           const pz = Math.round(blk.position.z + target.normal.z);
           if (!playerIntersectsPoint(px, py, pz)) {
-            addBlock(px, py, pz, "dirt");
-            showStatus("Colocou um bloco de terra!");
+            addBlock(px, py, pz, item.id, item.interactiveKind);
+            showStatus(`Colocou ${item.label}!`);
           }
         }
       }
@@ -609,7 +733,6 @@ GAME_HTML = """
 
     renderer.domElement.addEventListener("contextmenu", (e) => e.preventDefault());
 
-    // Colisão AABB do jogador com os blocos próximos
     function resolveHorizontalCollisions(axis) {
       const feetY = camera.position.y - EYE_OFFSET;
       const headY = feetY + PLAYER_HEIGHT;
@@ -630,11 +753,11 @@ GAME_HTML = """
             const bMinY = by - 0.5, bMaxY = by + 0.5;
             const bMinZ = bz - 0.5, bMaxZ = bz + 0.5;
 
-            const overlapY = (headY > bMinY + 0.02) && (feetY < bMaxY - 0.02);
+            const overlapY = (headY > bMinY + 0.03) && (feetY < bMaxY - 0.03);
             if (!overlapY) continue;
 
             if (axis === "x") {
-              const overlapZ = (camera.position.z + PLAYER_RADIUS > bMinZ + 0.02) && (camera.position.z - PLAYER_RADIUS < bMaxZ - 0.02);
+              const overlapZ = (camera.position.z + PLAYER_RADIUS > bMinZ + 0.03) && (camera.position.z - PLAYER_RADIUS < bMaxZ - 0.03);
               if (!overlapZ) continue;
 
               if (camera.position.x + PLAYER_RADIUS > bMinX && camera.position.x < bx) {
@@ -643,7 +766,7 @@ GAME_HTML = """
                 camera.position.x = bMaxX + PLAYER_RADIUS;
               }
             } else if (axis === "z") {
-              const overlapX = (camera.position.x + PLAYER_RADIUS > bMinX + 0.02) && (camera.position.x - PLAYER_RADIUS < bMaxX - 0.02);
+              const overlapX = (camera.position.x + PLAYER_RADIUS > bMinX + 0.03) && (camera.position.x - PLAYER_RADIUS < bMaxX - 0.03);
               if (!overlapX) continue;
 
               if (camera.position.z + PLAYER_RADIUS > bMinZ && camera.position.z < bz) {
@@ -658,7 +781,7 @@ GAME_HTML = """
     }
 
     function resolveVerticalCollisions(dt) {
-      velY -= 18 * dt;
+      velY = Math.max(TERMINAL_VELOCITY, velY - GRAVITY * dt);
       camera.position.y += velY * dt;
       grounded = false;
 
@@ -681,11 +804,10 @@ GAME_HTML = """
             const bMinY = by - 0.5, bMaxY = by + 0.5;
             const bMinZ = bz - 0.5, bMaxZ = bz + 0.5;
 
-            const overlapX = (camera.position.x + PLAYER_RADIUS > bMinX + 0.02) && (camera.position.x - PLAYER_RADIUS < bMaxX - 0.02);
-            const overlapZ = (camera.position.z + PLAYER_RADIUS > bMinZ + 0.02) && (camera.position.z - PLAYER_RADIUS < bMaxZ - 0.02);
+            const overlapX = (camera.position.x + PLAYER_RADIUS > bMinX + 0.03) && (camera.position.x - PLAYER_RADIUS < bMaxX - 0.03);
+            const overlapZ = (camera.position.z + PLAYER_RADIUS > bMinZ + 0.03) && (camera.position.z - PLAYER_RADIUS < bMaxZ - 0.03);
             if (!overlapX || !overlapZ) continue;
 
-            // Pouso no topo do bloco
             if (velY <= 0 && feetY <= bMaxY && headY > bMaxY) {
               camera.position.y = bMaxY + EYE_OFFSET;
               velY = 0;
@@ -693,7 +815,6 @@ GAME_HTML = """
               feetY = camera.position.y - EYE_OFFSET;
               headY = feetY + PLAYER_HEIGHT;
             } else if (velY > 0 && headY >= bMinY && feetY < bMinY) {
-              // Batida da cabeça em bloco acima
               camera.position.y = bMinY - PLAYER_HEIGHT + EYE_OFFSET;
               velY = 0;
               feetY = camera.position.y - EYE_OFFSET;
@@ -703,7 +824,6 @@ GAME_HTML = """
         }
       }
 
-      // Piso de segurança caso caia abaixo do terreno
       const fallbackFloor = terrainHeight(Math.round(camera.position.x), Math.round(camera.position.z)) + 0.5 + EYE_OFFSET;
       if (camera.position.y < fallbackFloor - 4) {
         camera.position.y = fallbackFloor;
@@ -713,7 +833,7 @@ GAME_HTML = """
     }
 
     function updatePlayer(dt) {
-      const speed = 6.5;
+      const speed = 6.2;
       const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
       const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
 
@@ -732,7 +852,7 @@ GAME_HTML = """
       }
 
       if (keys["Space"] && grounded) {
-        velY = 7.2;
+        velY = JUMP_VELOCITY;
         grounded = false;
       }
 
@@ -832,4 +952,4 @@ GAME_HTML = """
 </html>
 """
 
-components.html(GAME_HTML, height=660, scrolling=False)
+components.html(GAME_HTML, height=670, scrolling=False)
