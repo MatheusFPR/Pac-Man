@@ -21,7 +21,7 @@ st.markdown(
 
 st.title("🧱 Mundo Aberto de Blocos 3D")
 st.caption(
-    "Clique no cenário para travar o mouse e olhar | WASD/Setas para andar | Espaço para pular | "
+    "Clique para travar o mouse (ou arraste para olhar) | WASD/Setas para andar | Espaço para pular | "
     "Botão esquerdo: bater ou segurar para quebrar bloco | Botão direito: interagir ou colocar bloco"
 )
 
@@ -123,7 +123,7 @@ GAME_HTML = """
       <div><strong>Alvo:</strong> <span id="target-label">Nenhum</span></div>
       <div><strong>Interações:</strong> <span id="interact-count">0</span></div>
       <div><strong>Mobs:</strong> Porco, Galinha, Vaca</div>
-      <div><strong>Ambiente:</strong> Mundo aberto com árvores</div>
+      <div><strong>Física:</strong> Colisão com blocos ativa</div>
     </div>
     <div id="status-banner"></div>
   </div>
@@ -175,6 +175,11 @@ GAME_HTML = """
     };
 
     const blocks = [];
+    const blockMap = new Map();
+
+    function blockKey(x, y, z) {
+      return `${Math.round(x)},${Math.round(y)},${Math.round(z)}`;
+    }
 
     function terrainHeight(x, z) {
       return Math.round(
@@ -184,8 +189,14 @@ GAME_HTML = """
     }
 
     function addBlock(x, y, z, type, interactiveKind = null) {
+      const rx = Math.round(x);
+      const ry = Math.round(y);
+      const rz = Math.round(z);
+      const key = blockKey(rx, ry, rz);
+      if (blockMap.has(key)) return blockMap.get(key);
+
       const mesh = new THREE.Mesh(blockGeo, materials[type]);
-      mesh.position.set(x, y, z);
+      mesh.position.set(rx, ry, rz);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.userData = {
@@ -197,10 +208,18 @@ GAME_HTML = """
       };
       scene.add(mesh);
       blocks.push(mesh);
+      blockMap.set(key, mesh);
       return mesh;
     }
 
-    // Criação de árvore em blocos (tronco + copa de folhas)
+    function removeBlock(blk) {
+      const key = blockKey(blk.position.x, blk.position.y, blk.position.z);
+      blockMap.delete(key);
+      scene.remove(blk);
+      const bIdx = blocks.indexOf(blk);
+      if (bIdx !== -1) blocks.splice(bIdx, 1);
+    }
+
     function addTree(tx, tz) {
       const baseY = terrainHeight(tx, tz);
       const trunkHeight = 4;
@@ -222,7 +241,6 @@ GAME_HTML = """
       }
     }
 
-    // Mundo aberto amplo de 56x56 blocos com colinas suaves
     const WORLD_RADIUS = 28;
     for (let x = -WORLD_RADIUS; x <= WORLD_RADIUS; x++) {
       for (let z = -WORLD_RADIUS; z <= WORLD_RADIUS; z++) {
@@ -231,7 +249,6 @@ GAME_HTML = """
       }
     }
 
-    // Árvores espalhadas pelo mundo aberto (deixando clareira central livre)
     const treeCoords = [
       [8, 6], [-9, 5], [11, -7], [-10, -8], [15, 2], [-15, -1],
       [5, -14], [-6, 13], [18, 12], [-17, 14], [14, -18], [-14, -16],
@@ -241,12 +258,15 @@ GAME_HTML = """
       addTree(tx, tz);
     }
 
-    // Posiciona jogador em área aberta olhando para frente
     const startX = 0;
     const startZ = 8;
-    camera.position.set(startX, terrainHeight(startX, startZ) + 2.1, startZ);
+    // camera.position representa o nível dos olhos; pés ficam ~1.65 abaixo
+    const EYE_OFFSET = 1.65;
+    const PLAYER_RADIUS = 0.34;
+    const PLAYER_HEIGHT = 1.75;
 
-    // Alguns blocos e objetos interativos espalhados pelo mundo aberto
+    camera.position.set(startX, terrainHeight(startX, startZ) + 0.5 + EYE_OFFSET, startZ);
+
     addBlock(4, terrainHeight(4, 2) + 1, 2, "wood");
     addBlock(6, terrainHeight(6, 1) + 1, 1, "stone");
     addBlock(2, terrainHeight(2, -3) + 1, -3, "chest", "chest");
@@ -254,7 +274,6 @@ GAME_HTML = """
 
     const mobs = [];
 
-    // Criação dos animais com rosto detalhado e traços característicos
     function createMob(kind, customPos = null) {
       const group = new THREE.Group();
 
@@ -406,26 +425,47 @@ GAME_HTML = """
     for (let i = 0; i < 3; i++) createMob("galinha");
     for (let i = 0; i < 3; i++) createMob("vaca");
 
+    // Controle de câmera com Pointer Lock + fallback de arraste
     let yaw = 0;
     let pitch = -0.04;
     const euler = new THREE.Euler(0, 0, 0, "YXZ");
-    euler.set(pitch, yaw, 0, "YXZ");
-    camera.quaternion.setFromEuler(euler);
 
-    document.addEventListener("mousemove", (e) => {
-      if (document.pointerLockElement !== renderer.domElement) return;
-      const sensitivity = 0.0022;
-      yaw -= e.movementX * sensitivity;
-      pitch -= e.movementY * sensitivity;
-      const maxPitch = Math.PI / 2 - 0.05;
+    function applyCameraRotation() {
+      const maxPitch = Math.PI / 2 - 0.04;
       pitch = Math.max(-maxPitch, Math.min(maxPitch, pitch));
       euler.set(pitch, yaw, 0, "YXZ");
       camera.quaternion.setFromEuler(euler);
+    }
+    applyCameraRotation();
+
+    let isDraggingLook = false;
+    let lastClientX = null;
+    let lastClientY = null;
+
+    function rotateCameraByDelta(dx, dy) {
+      const sensitivity = 0.0024;
+      yaw -= dx * sensitivity;
+      pitch -= dy * sensitivity;
+      applyCameraRotation();
+    }
+
+    document.addEventListener("mousemove", (e) => {
+      if (document.pointerLockElement === renderer.domElement) {
+        rotateCameraByDelta(e.movementX, e.movementY);
+        return;
+      }
+      if (isDraggingLook && lastClientX !== null && lastClientY !== null) {
+        const dx = e.clientX - lastClientX;
+        const dy = e.clientY - lastClientY;
+        lastClientX = e.clientX;
+        lastClientY = e.clientY;
+        rotateCameraByDelta(dx, dy);
+      }
     });
 
     const keys = {};
     let velY = 0;
-    let grounded = true;
+    let grounded = false;
 
     window.addEventListener("keydown", (e) => { keys[e.code] = true; });
     window.addEventListener("keyup", (e) => { keys[e.code] = false; });
@@ -484,6 +524,19 @@ GAME_HTML = """
       }
     }
 
+    function playerIntersectsPoint(px, py, pz) {
+      const feetY = camera.position.y - EYE_OFFSET;
+      const headY = feetY + PLAYER_HEIGHT;
+      const bMinX = px - 0.5, bMaxX = px + 0.5;
+      const bMinY = py - 0.5, bMaxY = py + 0.5;
+      const bMinZ = pz - 0.5, bMaxZ = pz + 0.5;
+
+      const overlapX = (camera.position.x + PLAYER_RADIUS > bMinX) && (camera.position.x - PLAYER_RADIUS < bMaxX);
+      const overlapY = (headY > bMinY) && (feetY < bMaxY);
+      const overlapZ = (camera.position.z + PLAYER_RADIUS > bMinZ) && (camera.position.z - PLAYER_RADIUS < bMaxZ);
+      return overlapX && overlapY && overlapZ;
+    }
+
     function interactRightClick() {
       const target = getAimTarget();
       if (!target) return;
@@ -516,16 +569,24 @@ GAME_HTML = """
           const px = Math.round(blk.position.x + target.normal.x);
           const py = Math.round(blk.position.y + target.normal.y);
           const pz = Math.round(blk.position.z + target.normal.z);
-          addBlock(px, py, pz, "dirt");
-          showStatus("Colocou um bloco de terra!");
+          if (!playerIntersectsPoint(px, py, pz)) {
+            addBlock(px, py, pz, "dirt");
+            showStatus("Colocou um bloco de terra!");
+          }
         }
       }
     }
 
     renderer.domElement.addEventListener("mousedown", (e) => {
       if (document.pointerLockElement !== renderer.domElement) {
-        renderer.domElement.requestPointerLock?.();
+        try {
+          renderer.domElement.requestPointerLock?.();
+        } catch (_) {}
       }
+      isDraggingLook = true;
+      lastClientX = e.clientX;
+      lastClientY = e.clientY;
+
       if (e.button === 0) {
         leftMouseDown = true;
         swingHit();
@@ -535,6 +596,9 @@ GAME_HTML = """
     });
 
     window.addEventListener("mouseup", (e) => {
+      isDraggingLook = false;
+      lastClientX = null;
+      lastClientY = null;
       if (e.button === 0) {
         leftMouseDown = false;
         breakingBlock = null;
@@ -545,8 +609,111 @@ GAME_HTML = """
 
     renderer.domElement.addEventListener("contextmenu", (e) => e.preventDefault());
 
+    // Colisão AABB do jogador com os blocos próximos
+    function resolveHorizontalCollisions(axis) {
+      const feetY = camera.position.y - EYE_OFFSET;
+      const headY = feetY + PLAYER_HEIGHT;
+
+      const minBx = Math.floor(camera.position.x - PLAYER_RADIUS - 1);
+      const maxBx = Math.ceil(camera.position.x + PLAYER_RADIUS + 1);
+      const minBy = Math.floor(feetY - 1);
+      const maxBy = Math.ceil(headY + 1);
+      const minBz = Math.floor(camera.position.z - PLAYER_RADIUS - 1);
+      const maxBz = Math.ceil(camera.position.z + PLAYER_RADIUS + 1);
+
+      for (let bx = minBx; bx <= maxBx; bx++) {
+        for (let by = minBy; by <= maxBy; by++) {
+          for (let bz = minBz; bz <= maxBz; bz++) {
+            if (!blockMap.has(blockKey(bx, by, bz))) continue;
+
+            const bMinX = bx - 0.5, bMaxX = bx + 0.5;
+            const bMinY = by - 0.5, bMaxY = by + 0.5;
+            const bMinZ = bz - 0.5, bMaxZ = bz + 0.5;
+
+            const overlapY = (headY > bMinY + 0.02) && (feetY < bMaxY - 0.02);
+            if (!overlapY) continue;
+
+            if (axis === "x") {
+              const overlapZ = (camera.position.z + PLAYER_RADIUS > bMinZ + 0.02) && (camera.position.z - PLAYER_RADIUS < bMaxZ - 0.02);
+              if (!overlapZ) continue;
+
+              if (camera.position.x + PLAYER_RADIUS > bMinX && camera.position.x < bx) {
+                camera.position.x = bMinX - PLAYER_RADIUS;
+              } else if (camera.position.x - PLAYER_RADIUS < bMaxX && camera.position.x > bx) {
+                camera.position.x = bMaxX + PLAYER_RADIUS;
+              }
+            } else if (axis === "z") {
+              const overlapX = (camera.position.x + PLAYER_RADIUS > bMinX + 0.02) && (camera.position.x - PLAYER_RADIUS < bMaxX - 0.02);
+              if (!overlapX) continue;
+
+              if (camera.position.z + PLAYER_RADIUS > bMinZ && camera.position.z < bz) {
+                camera.position.z = bMinZ - PLAYER_RADIUS;
+              } else if (camera.position.z - PLAYER_RADIUS < bMaxZ && camera.position.z > bz) {
+                camera.position.z = bMaxZ + PLAYER_RADIUS;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    function resolveVerticalCollisions(dt) {
+      velY -= 18 * dt;
+      camera.position.y += velY * dt;
+      grounded = false;
+
+      let feetY = camera.position.y - EYE_OFFSET;
+      let headY = feetY + PLAYER_HEIGHT;
+
+      const minBx = Math.floor(camera.position.x - PLAYER_RADIUS);
+      const maxBx = Math.floor(camera.position.x + PLAYER_RADIUS);
+      const minBy = Math.floor(feetY - 1);
+      const maxBy = Math.ceil(headY + 1);
+      const minBz = Math.floor(camera.position.z - PLAYER_RADIUS);
+      const maxBz = Math.floor(camera.position.z + PLAYER_RADIUS);
+
+      for (let bx = minBx; bx <= maxBx; bx++) {
+        for (let bz = minBz; bz <= maxBz; bz++) {
+          for (let by = minBy; by <= maxBy; by++) {
+            if (!blockMap.has(blockKey(bx, by, bz))) continue;
+
+            const bMinX = bx - 0.5, bMaxX = bx + 0.5;
+            const bMinY = by - 0.5, bMaxY = by + 0.5;
+            const bMinZ = bz - 0.5, bMaxZ = bz + 0.5;
+
+            const overlapX = (camera.position.x + PLAYER_RADIUS > bMinX + 0.02) && (camera.position.x - PLAYER_RADIUS < bMaxX - 0.02);
+            const overlapZ = (camera.position.z + PLAYER_RADIUS > bMinZ + 0.02) && (camera.position.z - PLAYER_RADIUS < bMaxZ - 0.02);
+            if (!overlapX || !overlapZ) continue;
+
+            // Pouso no topo do bloco
+            if (velY <= 0 && feetY <= bMaxY && headY > bMaxY) {
+              camera.position.y = bMaxY + EYE_OFFSET;
+              velY = 0;
+              grounded = true;
+              feetY = camera.position.y - EYE_OFFSET;
+              headY = feetY + PLAYER_HEIGHT;
+            } else if (velY > 0 && headY >= bMinY && feetY < bMinY) {
+              // Batida da cabeça em bloco acima
+              camera.position.y = bMinY - PLAYER_HEIGHT + EYE_OFFSET;
+              velY = 0;
+              feetY = camera.position.y - EYE_OFFSET;
+              headY = feetY + PLAYER_HEIGHT;
+            }
+          }
+        }
+      }
+
+      // Piso de segurança caso caia abaixo do terreno
+      const fallbackFloor = terrainHeight(Math.round(camera.position.x), Math.round(camera.position.z)) + 0.5 + EYE_OFFSET;
+      if (camera.position.y < fallbackFloor - 4) {
+        camera.position.y = fallbackFloor;
+        velY = 0;
+        grounded = true;
+      }
+    }
+
     function updatePlayer(dt) {
-      const speed = 7.0;
+      const speed = 6.5;
       const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
       const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
 
@@ -559,24 +726,17 @@ GAME_HTML = """
       if (move.lengthSq() > 0) {
         move.normalize().multiplyScalar(speed * dt);
         camera.position.x += move.x;
+        resolveHorizontalCollisions("x");
         camera.position.z += move.z;
+        resolveHorizontalCollisions("z");
       }
 
-      const groundY = terrainHeight(Math.round(camera.position.x), Math.round(camera.position.z)) + 2.1;
-
       if (keys["Space"] && grounded) {
-        velY = 6.5;
+        velY = 7.2;
         grounded = false;
       }
 
-      velY -= 16 * dt;
-      camera.position.y += velY * dt;
-
-      if (camera.position.y <= groundY) {
-        camera.position.y = groundY;
-        velY = 0;
-        grounded = true;
-      }
+      resolveVerticalCollisions(dt);
     }
 
     function updateBreaking(dt) {
@@ -611,9 +771,7 @@ GAME_HTML = """
         blk.position.x += (Math.random() - 0.5) * 0.03;
 
         if (breakProgress >= blk.userData.hp) {
-          scene.remove(blk);
-          const bIdx = blocks.indexOf(blk);
-          if (bIdx !== -1) blocks.splice(bIdx, 1);
+          removeBlock(blk);
           showStatus(`Quebrou bloco de ${blk.userData.type}!`);
           breakingBlock = null;
           breakProgress = 0;
@@ -637,10 +795,18 @@ GAME_HTML = """
 
         if (mob.userData.walking) {
           const step = mob.userData.speed * dt;
-          mob.position.x += Math.sin(mob.rotation.y) * step;
-          mob.position.z += Math.cos(mob.rotation.y) * step;
-          mob.position.x = Math.max(-WORLD_RADIUS + 2, Math.min(WORLD_RADIUS - 2, mob.position.x));
-          mob.position.z = Math.max(-WORLD_RADIUS + 2, Math.min(WORLD_RADIUS - 2, mob.position.z));
+          const nextX = Math.max(-WORLD_RADIUS + 2, Math.min(WORLD_RADIUS - 2, mob.position.x + Math.sin(mob.rotation.y) * step));
+          const nextZ = Math.max(-WORLD_RADIUS + 2, Math.min(WORLD_RADIUS - 2, mob.position.z + Math.cos(mob.rotation.y) * step));
+
+          const groundAhead = terrainHeight(Math.round(nextX), Math.round(nextZ)) + 0.5;
+          const hasTrunkAhead = blockMap.has(blockKey(Math.round(nextX), Math.round(groundAhead + 0.5), Math.round(nextZ)));
+
+          if (!hasTrunkAhead) {
+            mob.position.x = nextX;
+            mob.position.z = nextZ;
+          } else {
+            mob.rotation.y += Math.PI * 0.6;
+          }
         }
 
         mob.position.y = terrainHeight(Math.round(mob.position.x), Math.round(mob.position.z)) + 0.5;
