@@ -21,8 +21,8 @@ st.markdown(
 
 st.title("🧱 Mundo Aberto de Blocos 3D")
 st.caption(
-    "Clique para travar o mouse (ou arraste para olhar) | WASD/Setas para andar | Espaço para pular | "
-    "1-6 ou Scroll troca item | Botão esquerdo: bater/quebrar | Botão direito: colocar/interagir"
+    "Clique para travar o mouse (ou arraste) | WASD/Setas: andar | Espaço: pular | "
+    "E ou I: abrir inventário | 1-6/Scroll: trocar item | Esq: bater/quebrar | Dir: colocar/interagir"
 )
 
 GAME_HTML = """
@@ -79,7 +79,7 @@ GAME_HTML = """
     }
     #status-banner {
       position: absolute;
-      bottom: 84px;
+      bottom: 88px;
       left: 50%;
       transform: translateX(-50%);
       background: rgba(15, 23, 42, 0.9);
@@ -121,7 +121,7 @@ GAME_HTML = """
       transform: translateX(-50%);
       display: flex;
       gap: 8px;
-      background: rgba(15, 23, 42, 0.86);
+      background: rgba(15, 23, 42, 0.88);
       border: 1px solid rgba(148, 163, 184, 0.3);
       padding: 8px 10px;
       border-radius: 12px;
@@ -130,8 +130,8 @@ GAME_HTML = """
     }
     .slot {
       position: relative;
-      width: 54px;
-      height: 54px;
+      width: 58px;
+      height: 58px;
       border-radius: 8px;
       background: rgba(30, 41, 59, 0.85);
       border: 2px solid #334155;
@@ -142,12 +142,10 @@ GAME_HTML = """
       cursor: pointer;
       transition: transform 0.1s ease, border-color 0.12s ease, background 0.12s ease;
     }
-    .slot:hover {
-      border-color: #94a3b8;
-    }
+    .slot:hover { border-color: #94a3b8; }
     .slot.active {
       border-color: #4ade80;
-      background: rgba(34, 197, 94, 0.18);
+      background: rgba(34, 197, 94, 0.2);
       transform: translateY(-3px);
     }
     .slot-key {
@@ -158,18 +156,91 @@ GAME_HTML = """
       font-weight: 700;
       color: #94a3b8;
     }
+    .slot-count {
+      position: absolute;
+      bottom: 2px;
+      right: 5px;
+      font-size: 10px;
+      font-weight: 800;
+      color: #f8fafc;
+      text-shadow: 0 1px 2px #000;
+    }
     .slot-swatch {
-      width: 22px;
-      height: 22px;
+      width: 24px;
+      height: 24px;
       border-radius: 4px;
       border: 1px solid rgba(255, 255, 255, 0.35);
-      margin-top: 4px;
+      margin-top: 2px;
     }
     .slot-name {
-      font-size: 9.5px;
+      font-size: 9px;
       color: #e2e8f0;
       margin-top: 2px;
       font-weight: 600;
+    }
+    /* Inventário (E ou I) */
+    #inventory-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(9, 13, 22, 0.72);
+      backdrop-filter: blur(3px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 30;
+    }
+    #inventory-overlay.open { display: flex; }
+    #inventory-panel {
+      background: #1e293b;
+      border: 2px solid #475569;
+      border-radius: 14px;
+      padding: 18px 20px;
+      width: 440px;
+      max-width: 92%;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+    }
+    #inventory-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    #inventory-header h3 {
+      font-size: 16px;
+      color: #f8fafc;
+    }
+    #close-inv-btn {
+      background: #334155;
+      color: #f8fafc;
+      border: none;
+      border-radius: 6px;
+      padding: 4px 10px;
+      cursor: pointer;
+      font-weight: 700;
+    }
+    #inventory-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+    .inv-item {
+      background: #0f172a;
+      border: 2px solid #334155;
+      border-radius: 8px;
+      padding: 10px 6px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+    .inv-item:hover { border-color: #4ade80; }
+    .inv-item.active { border-color: #4ade80; background: rgba(34, 197, 94, 0.16); }
+    .inv-hint {
+      margin-top: 12px;
+      font-size: 12px;
+      color: #94a3b8;
+      text-align: center;
     }
   </style>
 </head>
@@ -180,11 +251,22 @@ GAME_HTML = """
     <div id="hud">
       <div><strong>Alvo:</strong> <span id="target-label">Nenhum</span></div>
       <div><strong>Item ativo:</strong> <span id="active-item-label">Terra</span></div>
-      <div><strong>Interações:</strong> <span id="interact-count">0</span></div>
+      <div><strong>Inventário:</strong> pressione <strong>E</strong> ou <strong>I</strong></div>
       <div><strong>Mobs:</strong> Porco, Galinha, Vaca</div>
     </div>
     <div id="status-banner"></div>
     <div id="hotbar"></div>
+
+    <div id="inventory-overlay">
+      <div id="inventory-panel">
+        <div id="inventory-header">
+          <h3>🎒 Inventário</h3>
+          <button id="close-inv-btn" type="button">Fechar (E)</button>
+        </div>
+        <div id="inventory-grid"></div>
+        <div class="inv-hint">Clique em um item para equipar na barra inferior</div>
+      </div>
+    </div>
   </div>
 
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
@@ -192,32 +274,55 @@ GAME_HTML = """
     const container = document.getElementById("game-container");
     const targetLabel = document.getElementById("target-label");
     const activeItemLabel = document.getElementById("active-item-label");
-    const interactCountEl = document.getElementById("interact-count");
     const statusBanner = document.getElementById("status-banner");
     const breakBarWrap = document.getElementById("break-bar-wrap");
     const breakBar = document.getElementById("break-bar");
     const hotbarEl = document.getElementById("hotbar");
+    const inventoryOverlay = document.getElementById("inventory-overlay");
+    const inventoryGrid = document.getElementById("inventory-grid");
+    const closeInvBtn = document.getElementById("close-inv-btn");
 
-    const HOTBAR_ITEMS = [
+    // Catálogo de itens e inventário funcional com quantidades
+    const ITEM_CATALOG = [
       { id: "dirt", label: "Terra", color: "#854d0e", interactiveKind: null },
       { id: "wood", label: "Madeira", color: "#92400e", interactiveKind: null },
+      { id: "leaves", label: "Folhas", color: "#15803d", interactiveKind: null },
       { id: "stone", label: "Pedra", color: "#64748b", interactiveKind: null },
       { id: "grass", label: "Grama", color: "#22c55e", interactiveKind: null },
       { id: "chest", label: "Baú", color: "#d97706", interactiveKind: "chest" },
       { id: "lever", label: "Alavanca", color: "#ef4444", interactiveKind: "lever" }
     ];
 
+    const inventory = {
+      dirt: 24,
+      wood: 12,
+      leaves: 16,
+      stone: 12,
+      grass: 16,
+      chest: 2,
+      lever: 2
+    };
+
+    let hotbarIds = ["dirt", "wood", "stone", "grass", "chest", "lever"];
     let selectedSlot = 0;
+    let inventoryOpen = false;
+
+    function getItemMeta(id) {
+      return ITEM_CATALOG.find((item) => item.id === id) || ITEM_CATALOG[0];
+    }
 
     function renderHotbar() {
       hotbarEl.innerHTML = "";
-      HOTBAR_ITEMS.forEach((item, idx) => {
+      hotbarIds.forEach((id, idx) => {
+        const item = getItemMeta(id);
+        const count = inventory[id] ?? 0;
         const slot = document.createElement("div");
         slot.className = "slot" + (idx === selectedSlot ? " active" : "");
         slot.innerHTML = `
           <span class="slot-key">${idx + 1}</span>
           <div class="slot-swatch" style="background:${item.color};"></div>
           <span class="slot-name">${item.label}</span>
+          <span class="slot-count">${count}</span>
         `;
         slot.addEventListener("mousedown", (e) => {
           e.stopPropagation();
@@ -225,16 +330,58 @@ GAME_HTML = """
         });
         hotbarEl.appendChild(slot);
       });
-      activeItemLabel.textContent = HOTBAR_ITEMS[selectedSlot].label;
+      activeItemLabel.textContent = getItemMeta(hotbarIds[selectedSlot]).label;
     }
 
+    function renderInventory() {
+      inventoryGrid.innerHTML = "";
+      const activeId = hotbarIds[selectedSlot];
+      ITEM_CATALOG.forEach((item) => {
+        const count = inventory[item.id] ?? 0;
+        const card = document.createElement("div");
+        card.className = "inv-item" + (item.id === activeId ? " active" : "");
+        card.innerHTML = `
+          <div class="slot-swatch" style="background:${item.color}; width:30px; height:30px;"></div>
+          <div style="font-size:12px; font-weight:700;">${item.label}</div>
+          <div style="font-size:11px; color:#cbd5e1;">Qtd: ${count}</div>
+        `;
+        card.addEventListener("click", () => {
+          const existingIdx = hotbarIds.indexOf(item.id);
+          if (existingIdx !== -1) {
+            selectedSlot = existingIdx;
+          } else {
+            hotbarIds[selectedSlot] = item.id;
+          }
+          renderHotbar();
+          renderInventory();
+          showStatus(`Equipado: ${item.label}`);
+        });
+        inventoryGrid.appendChild(card);
+      });
+    }
+
+    function toggleInventory(forceState = null) {
+      inventoryOpen = forceState !== null ? forceState : !inventoryOpen;
+      inventoryOverlay.classList.toggle("open", inventoryOpen);
+      if (inventoryOpen) {
+        if (document.pointerLockElement) {
+          document.exitPointerLock?.();
+        }
+        renderInventory();
+      }
+    }
+
+    closeInvBtn.addEventListener("click", () => toggleInventory(false));
+
     function selectSlot(idx) {
-      selectedSlot = ((idx % HOTBAR_ITEMS.length) + HOTBAR_ITEMS.length) % HOTBAR_ITEMS.length;
+      selectedSlot = ((idx % hotbarIds.length) + hotbarIds.length) % hotbarIds.length;
       renderHotbar();
+      if (inventoryOpen) renderInventory();
     }
 
     renderHotbar();
 
+    // Cena e câmera
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x7dd3fc);
     scene.fog = new THREE.FogExp2(0x7dd3fc, 0.015);
@@ -245,6 +392,7 @@ GAME_HTML = """
       0.1,
       180
     );
+    scene.add(camera);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(container.clientWidth, container.clientHeight);
@@ -259,15 +407,141 @@ GAME_HTML = """
     dirLight.castShadow = true;
     scene.add(dirLight);
 
+    // Braço em primeira pessoa (estilo Steve) preso à câmera
+    const armPivot = new THREE.Group();
+    armPivot.position.set(0.46, -0.36, -0.58);
+
+    const skinMat = new THREE.MeshLambertMaterial({ color: 0xe0a980 });
+    const sleeveMat = new THREE.MeshLambertMaterial({ color: 0x0284c7 });
+
+    const foreArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.42), skinMat);
+    foreArm.position.set(0, 0, -0.14);
+    armPivot.add(foreArm);
+
+    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), sleeveMat);
+    sleeve.position.set(0, 0, 0.12);
+    armPivot.add(sleeve);
+
+    armPivot.rotation.set(0.15, -0.25, 0.08);
+    camera.add(armPivot);
+
+    let armSwingTimer = 0;
+    const ARM_SWING_DURATION = 0.22;
+    let walkBobTime = 0;
+
+    function triggerArmSwing() {
+      armSwingTimer = ARM_SWING_DURATION;
+    }
+
+    // Texturas procedurais pixeladas via Canvas
+    function makePixelTexture(drawFn) {
+      const c = document.createElement("canvas");
+      c.width = 16;
+      c.height = 16;
+      const ctx = c.getContext("2d");
+      drawFn(ctx);
+      const tex = new THREE.CanvasTexture(c);
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const grassTopTex = makePixelTexture((ctx) => {
+      ctx.fillStyle = "#22c55e";
+      ctx.fillRect(0, 0, 16, 16);
+      const shades = ["#16a34a", "#4ade80", "#15803d"];
+      for (let i = 0; i < 42; i++) {
+        ctx.fillStyle = shades[i % shades.length];
+        ctx.fillRect((i * 7) % 16, (i * 11) % 16, 1, 1);
+      }
+    });
+
+    const dirtTex = makePixelTexture((ctx) => {
+      ctx.fillStyle = "#7c4a1c";
+      ctx.fillRect(0, 0, 16, 16);
+      const shades = ["#5c3310", "#925a27", "#6b3d15"];
+      for (let i = 0; i < 46; i++) {
+        ctx.fillStyle = shades[i % shades.length];
+        ctx.fillRect((i * 5) % 16, (i * 9) % 16, 2, 1);
+      }
+    });
+
+    const grassSideTex = makePixelTexture((ctx) => {
+      ctx.fillStyle = "#7c4a1c";
+      ctx.fillRect(0, 0, 16, 16);
+      for (let i = 0; i < 36; i++) {
+        ctx.fillStyle = i % 2 === 0 ? "#5c3310" : "#925a27";
+        ctx.fillRect((i * 5) % 16, 4 + ((i * 7) % 12), 2, 1);
+      }
+      ctx.fillStyle = "#22c55e";
+      ctx.fillRect(0, 0, 16, 4);
+      for (let x = 0; x < 16; x++) {
+        const drop = (x * 3) % 3;
+        ctx.fillStyle = x % 2 === 0 ? "#16a34a" : "#4ade80";
+        ctx.fillRect(x, 3, 1, drop);
+      }
+    });
+
+    const woodTex = makePixelTexture((ctx) => {
+      ctx.fillStyle = "#784421";
+      ctx.fillRect(0, 0, 16, 16);
+      for (let x = 0; x < 16; x++) {
+        if (x % 3 === 0) {
+          ctx.fillStyle = "#562f14";
+          ctx.fillRect(x, 0, 1, 16);
+        } else if (x % 5 === 0) {
+          ctx.fillStyle = "#925930";
+          ctx.fillRect(x, 0, 1, 16);
+        }
+      }
+      ctx.fillStyle = "#45240d";
+      for (let y = 2; y < 16; y += 5) {
+        ctx.fillRect((y * 3) % 15, y, 2, 1);
+      }
+    });
+
+    const leavesTex = makePixelTexture((ctx) => {
+      ctx.fillStyle = "#166534";
+      ctx.fillRect(0, 0, 16, 16);
+      const shades = ["#15803d", "#22c55e", "#14532d", "#4ade80"];
+      for (let y = 0; y < 16; y++) {
+        for (let x = 0; x < 16; x++) {
+          if ((x * 7 + y * 13) % 3 === 0) {
+            ctx.fillStyle = shades[(x + y) % shades.length];
+            ctx.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+    });
+
+    const stoneTex = makePixelTexture((ctx) => {
+      ctx.fillStyle = "#64748b";
+      ctx.fillRect(0, 0, 16, 16);
+      for (let i = 0; i < 40; i++) {
+        ctx.fillStyle = i % 2 === 0 ? "#475569" : "#94a3b8";
+        ctx.fillRect((i * 7) % 16, (i * 5) % 16, 2, 2);
+      }
+    });
+
     const BLOCK_SIZE = 1;
     const blockGeo = new THREE.BoxGeometry(BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE);
 
+    const grassMaterials = [
+      new THREE.MeshLambertMaterial({ map: grassSideTex }),
+      new THREE.MeshLambertMaterial({ map: grassSideTex }),
+      new THREE.MeshLambertMaterial({ map: grassTopTex }),
+      new THREE.MeshLambertMaterial({ map: dirtTex }),
+      new THREE.MeshLambertMaterial({ map: grassSideTex }),
+      new THREE.MeshLambertMaterial({ map: grassSideTex })
+    ];
+
     const materials = {
-      grass: new THREE.MeshLambertMaterial({ color: 0x22c55e }),
-      dirt: new THREE.MeshLambertMaterial({ color: 0x854d0e }),
-      stone: new THREE.MeshLambertMaterial({ color: 0x64748b }),
-      wood: new THREE.MeshLambertMaterial({ color: 0x92400e }),
-      leaves: new THREE.MeshLambertMaterial({ color: 0x15803d }),
+      grass: grassMaterials,
+      dirt: new THREE.MeshLambertMaterial({ map: dirtTex }),
+      stone: new THREE.MeshLambertMaterial({ map: stoneTex }),
+      wood: new THREE.MeshLambertMaterial({ map: woodTex }),
+      leaves: new THREE.MeshLambertMaterial({ map: leavesTex }),
       chest: new THREE.MeshLambertMaterial({ color: 0xd97706 }),
       lever: new THREE.MeshLambertMaterial({ color: 0xef4444 })
     };
@@ -304,7 +578,7 @@ GAME_HTML = """
       mesh.userData = {
         isBlock: true,
         type,
-        hp: type === "stone" ? 1.2 : type === "wood" ? 0.9 : 0.65,
+        hp: type === "stone" ? 1.15 : type === "wood" ? 0.85 : 0.6,
         interactiveKind,
         toggled: false
       };
@@ -550,6 +824,7 @@ GAME_HTML = """
     }
 
     document.addEventListener("mousemove", (e) => {
+      if (inventoryOpen) return;
       if (document.pointerLockElement === renderer.domElement) {
         rotateCameraByDelta(e.movementX, e.movementY);
         return;
@@ -564,19 +839,28 @@ GAME_HTML = """
     });
 
     const keys = {};
-    // Gravidade calibrada para queda natural e pulo equilibrado
-    const GRAVITY = 13.5;
-    const JUMP_VELOCITY = 6.4;
-    const TERMINAL_VELOCITY = -22.0;
+    // Gravidade mais suave e natural
+    const GRAVITY = 10.5;
+    const JUMP_VELOCITY = 5.6;
+    const TERMINAL_VELOCITY = -18.0;
 
     let velY = 0;
     let grounded = false;
 
     window.addEventListener("keydown", (e) => {
+      if (e.code === "KeyE" || e.code === "KeyI") {
+        e.preventDefault();
+        toggleInventory();
+        return;
+      }
+      if (e.code === "Escape" && inventoryOpen) {
+        toggleInventory(false);
+        return;
+      }
       keys[e.code] = true;
       if (e.code.startsWith("Digit")) {
         const num = parseInt(e.code.replace("Digit", ""), 10);
-        if (num >= 1 && num <= HOTBAR_ITEMS.length) {
+        if (num >= 1 && num <= hotbarIds.length) {
           selectSlot(num - 1);
         }
       }
@@ -584,6 +868,7 @@ GAME_HTML = """
     window.addEventListener("keyup", (e) => { keys[e.code] = false; });
 
     renderer.domElement.addEventListener("wheel", (e) => {
+      if (inventoryOpen) return;
       e.preventDefault();
       selectSlot(selectedSlot + (e.deltaY > 0 ? 1 : -1));
     }, { passive: false });
@@ -616,9 +901,9 @@ GAME_HTML = """
     let leftMouseDown = false;
     let breakingBlock = null;
     let breakProgress = 0;
-    let interactCount = 0;
 
     function swingHit() {
+      triggerArmSwing();
       const target = getAimTarget();
       if (!target) return;
 
@@ -656,11 +941,9 @@ GAME_HTML = """
     }
 
     function interactRightClick() {
+      triggerArmSwing();
       const target = getAimTarget();
       if (!target) return;
-
-      interactCount += 1;
-      interactCountEl.textContent = String(interactCount);
 
       if (target.kind === "mob") {
         const kind = target.mob.userData.kind;
@@ -689,12 +972,19 @@ GAME_HTML = """
         }
 
         if (target.normal) {
-          const item = HOTBAR_ITEMS[selectedSlot];
+          const itemId = hotbarIds[selectedSlot];
+          const item = getItemMeta(itemId);
+          if ((inventory[itemId] ?? 0) <= 0) {
+            showStatus(`Sem ${item.label} no inventário!`);
+            return;
+          }
           const px = Math.round(blk.position.x + target.normal.x);
           const py = Math.round(blk.position.y + target.normal.y);
           const pz = Math.round(blk.position.z + target.normal.z);
           if (!playerIntersectsPoint(px, py, pz)) {
             addBlock(px, py, pz, item.id, item.interactiveKind);
+            inventory[itemId] -= 1;
+            renderHotbar();
             showStatus(`Colocou ${item.label}!`);
           }
         }
@@ -702,6 +992,7 @@ GAME_HTML = """
     }
 
     renderer.domElement.addEventListener("mousedown", (e) => {
+      if (inventoryOpen) return;
       if (document.pointerLockElement !== renderer.domElement) {
         try {
           renderer.domElement.requestPointerLock?.();
@@ -833,7 +1124,9 @@ GAME_HTML = """
     }
 
     function updatePlayer(dt) {
-      const speed = 6.2;
+      if (inventoryOpen) return;
+
+      const speed = 6.0;
       const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
       const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
 
@@ -843,12 +1136,14 @@ GAME_HTML = """
       if (keys["KeyD"] || keys["ArrowRight"]) move.add(right);
       if (keys["KeyA"] || keys["ArrowLeft"]) move.sub(right);
 
-      if (move.lengthSq() > 0) {
+      const isMoving = move.lengthSq() > 0;
+      if (isMoving) {
         move.normalize().multiplyScalar(speed * dt);
         camera.position.x += move.x;
         resolveHorizontalCollisions("x");
         camera.position.z += move.z;
         resolveHorizontalCollisions("z");
+        walkBobTime += dt * 9;
       }
 
       if (keys["Space"] && grounded) {
@@ -857,9 +1152,27 @@ GAME_HTML = """
       }
 
       resolveVerticalCollisions(dt);
+
+      // Animação do braço (movimento suave ao andar + golpe ao bater/quebrar/colocar)
+      let swingPitch = 0;
+      let swingYaw = 0;
+      let swingZ = 0;
+      if (armSwingTimer > 0) {
+        armSwingTimer = Math.max(0, armSwingTimer - dt);
+        const t = 1 - armSwingTimer / ARM_SWING_DURATION;
+        const arc = Math.sin(t * Math.PI);
+        swingPitch = -arc * 0.78;
+        swingYaw = -arc * 0.35;
+        swingZ = -arc * 0.14;
+      }
+
+      const bobY = isMoving && grounded ? Math.sin(walkBobTime) * 0.025 : 0;
+      armPivot.position.set(0.46, -0.36 + bobY, -0.58 + swingZ);
+      armPivot.rotation.set(0.15 + swingPitch, -0.25 + swingYaw, 0.08);
     }
 
     function updateBreaking(dt) {
+      if (inventoryOpen) return;
       const target = getAimTarget();
       if (!target) {
         targetLabel.textContent = "Nenhum";
@@ -876,9 +1189,11 @@ GAME_HTML = """
       }
 
       const blk = target.block;
-      targetLabel.textContent = `Bloco: ${blk.userData.type}`;
+      targetLabel.textContent = `Bloco: ${getItemMeta(blk.userData.type).label}`;
 
       if (leftMouseDown) {
+        if (armSwingTimer <= 0.04) triggerArmSwing();
+
         if (breakingBlock !== blk) {
           breakingBlock = blk;
           breakProgress = 0;
@@ -888,11 +1203,14 @@ GAME_HTML = """
         const ratio = Math.min(1, breakProgress / blk.userData.hp);
         breakBar.style.width = `${ratio * 100}%`;
 
-        blk.position.x += (Math.random() - 0.5) * 0.03;
+        blk.position.x += (Math.random() - 0.5) * 0.025;
 
         if (breakProgress >= blk.userData.hp) {
+          const bType = blk.userData.type;
           removeBlock(blk);
-          showStatus(`Quebrou bloco de ${blk.userData.type}!`);
+          inventory[bType] = (inventory[bType] ?? 0) + 1;
+          renderHotbar();
+          showStatus(`+1 ${getItemMeta(bType).label} guardado no inventário!`);
           breakingBlock = null;
           breakProgress = 0;
           breakBarWrap.style.display = "none";
