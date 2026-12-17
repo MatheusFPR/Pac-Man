@@ -1539,3 +1539,5 @@ GAME_HTML = """
 """
 
 components.html(GAME_HTML, height=670, scrolling=False)
+
+Se quiser adicionar comida (como maçãs que caem das folhas ou pão no inventário) para recuperar a barra de fome e os corações, é só pedir!
