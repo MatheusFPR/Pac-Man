@@ -22,7 +22,7 @@ st.markdown(
 st.title("🧱 Mundo Aberto de Blocos 3D")
 st.caption(
     "Clique para travar o mouse (ou arraste) | WASD/Setas: andar | Espaço: pular | "
-    "E ou I: abrir inventário | 1-6/Scroll: trocar item | Esq: bater/quebrar | Dir: colocar/interagir"
+    "Botão Mochila / E / I: inventário | 1-6/Scroll: trocar item | Esq: bater/quebrar | Dir: colocar/interagir"
 )
 
 GAME_HTML = """
@@ -114,19 +114,47 @@ GAME_HTML = """
       height: 100%;
       background: #4ade80;
     }
-    #hotbar {
+    #hotbar-wrap {
       position: absolute;
       bottom: 14px;
       left: 50%;
       transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      z-index: 15;
+    }
+    #hotbar {
       display: flex;
       gap: 8px;
       background: rgba(15, 23, 42, 0.88);
       border: 1px solid rgba(148, 163, 184, 0.3);
       padding: 8px 10px;
       border-radius: 12px;
-      z-index: 15;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+    #open-inv-btn {
+      height: 74px;
+      padding: 0 14px;
+      border-radius: 12px;
+      border: 2px solid #475569;
+      background: rgba(15, 23, 42, 0.9);
+      color: #f8fafc;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      transition: transform 0.1s ease, border-color 0.12s ease, background 0.12s ease;
+    }
+    #open-inv-btn:hover {
+      border-color: #4ade80;
+      background: rgba(30, 41, 59, 0.95);
+      transform: translateY(-2px);
     }
     .slot {
       position: relative;
@@ -178,7 +206,7 @@ GAME_HTML = """
       margin-top: 2px;
       font-weight: 600;
     }
-    /* Inventário (E ou I) */
+    /* Inventário (botão ou E/I) */
     #inventory-overlay {
       position: absolute;
       inset: 0;
@@ -251,11 +279,18 @@ GAME_HTML = """
     <div id="hud">
       <div><strong>Alvo:</strong> <span id="target-label">Nenhum</span></div>
       <div><strong>Item ativo:</strong> <span id="active-item-label">Terra</span></div>
-      <div><strong>Inventário:</strong> pressione <strong>E</strong> ou <strong>I</strong></div>
+      <div><strong>Inventário:</strong> botão <strong>🎒</strong> ou tecla <strong>E</strong></div>
       <div><strong>Mobs:</strong> Porco, Galinha, Vaca</div>
     </div>
     <div id="status-banner"></div>
-    <div id="hotbar"></div>
+
+    <div id="hotbar-wrap">
+      <div id="hotbar"></div>
+      <button id="open-inv-btn" type="button" title="Abrir Inventário (E)">
+        <span style="font-size:20px;">🎒</span>
+        <span>Inventário</span>
+      </button>
+    </div>
 
     <div id="inventory-overlay">
       <div id="inventory-panel">
@@ -264,7 +299,7 @@ GAME_HTML = """
           <button id="close-inv-btn" type="button">Fechar (E)</button>
         </div>
         <div id="inventory-grid"></div>
-        <div class="inv-hint">Clique em um item para equipar na barra inferior</div>
+        <div class="inv-hint">Clique em um item para equipar na barra inferior e segurar na mão</div>
       </div>
     </div>
   </div>
@@ -278,11 +313,11 @@ GAME_HTML = """
     const breakBarWrap = document.getElementById("break-bar-wrap");
     const breakBar = document.getElementById("break-bar");
     const hotbarEl = document.getElementById("hotbar");
+    const openInvBtn = document.getElementById("open-inv-btn");
     const inventoryOverlay = document.getElementById("inventory-overlay");
     const inventoryGrid = document.getElementById("inventory-grid");
     const closeInvBtn = document.getElementById("close-inv-btn");
 
-    // Catálogo de itens e inventário funcional com quantidades
     const ITEM_CATALOG = [
       { id: "dirt", label: "Terra", color: "#854d0e", interactiveKind: null },
       { id: "wood", label: "Madeira", color: "#92400e", interactiveKind: null },
@@ -311,76 +346,6 @@ GAME_HTML = """
       return ITEM_CATALOG.find((item) => item.id === id) || ITEM_CATALOG[0];
     }
 
-    function renderHotbar() {
-      hotbarEl.innerHTML = "";
-      hotbarIds.forEach((id, idx) => {
-        const item = getItemMeta(id);
-        const count = inventory[id] ?? 0;
-        const slot = document.createElement("div");
-        slot.className = "slot" + (idx === selectedSlot ? " active" : "");
-        slot.innerHTML = `
-          <span class="slot-key">${idx + 1}</span>
-          <div class="slot-swatch" style="background:${item.color};"></div>
-          <span class="slot-name">${item.label}</span>
-          <span class="slot-count">${count}</span>
-        `;
-        slot.addEventListener("mousedown", (e) => {
-          e.stopPropagation();
-          selectSlot(idx);
-        });
-        hotbarEl.appendChild(slot);
-      });
-      activeItemLabel.textContent = getItemMeta(hotbarIds[selectedSlot]).label;
-    }
-
-    function renderInventory() {
-      inventoryGrid.innerHTML = "";
-      const activeId = hotbarIds[selectedSlot];
-      ITEM_CATALOG.forEach((item) => {
-        const count = inventory[item.id] ?? 0;
-        const card = document.createElement("div");
-        card.className = "inv-item" + (item.id === activeId ? " active" : "");
-        card.innerHTML = `
-          <div class="slot-swatch" style="background:${item.color}; width:30px; height:30px;"></div>
-          <div style="font-size:12px; font-weight:700;">${item.label}</div>
-          <div style="font-size:11px; color:#cbd5e1;">Qtd: ${count}</div>
-        `;
-        card.addEventListener("click", () => {
-          const existingIdx = hotbarIds.indexOf(item.id);
-          if (existingIdx !== -1) {
-            selectedSlot = existingIdx;
-          } else {
-            hotbarIds[selectedSlot] = item.id;
-          }
-          renderHotbar();
-          renderInventory();
-          showStatus(`Equipado: ${item.label}`);
-        });
-        inventoryGrid.appendChild(card);
-      });
-    }
-
-    function toggleInventory(forceState = null) {
-      inventoryOpen = forceState !== null ? forceState : !inventoryOpen;
-      inventoryOverlay.classList.toggle("open", inventoryOpen);
-      if (inventoryOpen) {
-        if (document.pointerLockElement) {
-          document.exitPointerLock?.();
-        }
-        renderInventory();
-      }
-    }
-
-    closeInvBtn.addEventListener("click", () => toggleInventory(false));
-
-    function selectSlot(idx) {
-      selectedSlot = ((idx % hotbarIds.length) + hotbarIds.length) % hotbarIds.length;
-      renderHotbar();
-      if (inventoryOpen) renderInventory();
-    }
-
-    renderHotbar();
-
     // Cena e câmera
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x7dd3fc);
@@ -406,32 +371,6 @@ GAME_HTML = """
     dirLight.position.set(24, 38, 18);
     dirLight.castShadow = true;
     scene.add(dirLight);
-
-    // Braço em primeira pessoa (estilo Steve) preso à câmera
-    const armPivot = new THREE.Group();
-    armPivot.position.set(0.46, -0.36, -0.58);
-
-    const skinMat = new THREE.MeshLambertMaterial({ color: 0xe0a980 });
-    const sleeveMat = new THREE.MeshLambertMaterial({ color: 0x0284c7 });
-
-    const foreArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.42), skinMat);
-    foreArm.position.set(0, 0, -0.14);
-    armPivot.add(foreArm);
-
-    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), sleeveMat);
-    sleeve.position.set(0, 0, 0.12);
-    armPivot.add(sleeve);
-
-    armPivot.rotation.set(0.15, -0.25, 0.08);
-    camera.add(armPivot);
-
-    let armSwingTimer = 0;
-    const ARM_SWING_DURATION = 0.22;
-    let walkBobTime = 0;
-
-    function triggerArmSwing() {
-      armSwingTimer = ARM_SWING_DURATION;
-    }
 
     // Texturas procedurais pixeladas via Canvas
     function makePixelTexture(drawFn) {
@@ -545,6 +484,128 @@ GAME_HTML = """
       chest: new THREE.MeshLambertMaterial({ color: 0xd97706 }),
       lever: new THREE.MeshLambertMaterial({ color: 0xef4444 })
     };
+
+    // Braço em primeira pessoa (estilo Steve) + bloco selecionado na mão
+    const armPivot = new THREE.Group();
+    armPivot.position.set(0.46, -0.36, -0.58);
+
+    const skinMat = new THREE.MeshLambertMaterial({ color: 0xe0a980 });
+    const sleeveMat = new THREE.MeshLambertMaterial({ color: 0x0284c7 });
+
+    const foreArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.42), skinMat);
+    foreArm.position.set(0, 0, -0.14);
+    armPivot.add(foreArm);
+
+    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), sleeveMat);
+    sleeve.position.set(0, 0, 0.12);
+    armPivot.add(sleeve);
+
+    // Bloco em miniatura segurado na ponta da mão
+    const heldBlockMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.24, 0.24),
+      materials.dirt
+    );
+    heldBlockMesh.position.set(-0.06, 0.08, -0.38);
+    heldBlockMesh.rotation.set(0.18, 0.65, -0.08);
+    armPivot.add(heldBlockMesh);
+
+    armPivot.rotation.set(0.15, -0.25, 0.08);
+    camera.add(armPivot);
+
+    function updateHeldBlock() {
+      const itemId = hotbarIds[selectedSlot];
+      const count = inventory[itemId] ?? 0;
+      if (count <= 0) {
+        heldBlockMesh.visible = false;
+        return;
+      }
+      heldBlockMesh.visible = true;
+      heldBlockMesh.material = materials[itemId] || materials.dirt;
+    }
+
+    let armSwingTimer = 0;
+    const ARM_SWING_DURATION = 0.22;
+    let walkBobTime = 0;
+
+    function triggerArmSwing() {
+      armSwingTimer = ARM_SWING_DURATION;
+    }
+
+    function renderHotbar() {
+      hotbarEl.innerHTML = "";
+      hotbarIds.forEach((id, idx) => {
+        const item = getItemMeta(id);
+        const count = inventory[id] ?? 0;
+        const slot = document.createElement("div");
+        slot.className = "slot" + (idx === selectedSlot ? " active" : "");
+        slot.innerHTML = `
+          <span class="slot-key">${idx + 1}</span>
+          <div class="slot-swatch" style="background:${item.color};"></div>
+          <span class="slot-name">${item.label}</span>
+          <span class="slot-count">${count}</span>
+        `;
+        slot.addEventListener("mousedown", (e) => {
+          e.stopPropagation();
+          selectSlot(idx);
+        });
+        hotbarEl.appendChild(slot);
+      });
+      activeItemLabel.textContent = getItemMeta(hotbarIds[selectedSlot]).label;
+      updateHeldBlock();
+    }
+
+    function renderInventory() {
+      inventoryGrid.innerHTML = "";
+      const activeId = hotbarIds[selectedSlot];
+      ITEM_CATALOG.forEach((item) => {
+        const count = inventory[item.id] ?? 0;
+        const card = document.createElement("div");
+        card.className = "inv-item" + (item.id === activeId ? " active" : "");
+        card.innerHTML = `
+          <div class="slot-swatch" style="background:${item.color}; width:30px; height:30px;"></div>
+          <div style="font-size:12px; font-weight:700;">${item.label}</div>
+          <div style="font-size:11px; color:#cbd5e1;">Qtd: ${count}</div>
+        `;
+        card.addEventListener("click", () => {
+          const existingIdx = hotbarIds.indexOf(item.id);
+          if (existingIdx !== -1) {
+            selectedSlot = existingIdx;
+          } else {
+            hotbarIds[selectedSlot] = item.id;
+          }
+          renderHotbar();
+          renderInventory();
+          showStatus(`Equipado: ${item.label}`);
+        });
+        inventoryGrid.appendChild(card);
+      });
+    }
+
+    function toggleInventory(forceState = null) {
+      inventoryOpen = forceState !== null ? forceState : !inventoryOpen;
+      inventoryOverlay.classList.toggle("open", inventoryOpen);
+      if (inventoryOpen) {
+        if (document.pointerLockElement) {
+          document.exitPointerLock?.();
+        }
+        renderInventory();
+      }
+    }
+
+    openInvBtn.addEventListener("mousedown", (e) => {
+      e.stopPropagation();
+      toggleInventory();
+    });
+
+    closeInvBtn.addEventListener("click", () => toggleInventory(false));
+
+    function selectSlot(idx) {
+      selectedSlot = ((idx % hotbarIds.length) + hotbarIds.length) % hotbarIds.length;
+      renderHotbar();
+      if (inventoryOpen) renderInventory();
+    }
+
+    renderHotbar();
 
     const blocks = [];
     const blockMap = new Map();
@@ -839,7 +900,6 @@ GAME_HTML = """
     });
 
     const keys = {};
-    // Gravidade mais suave e natural
     const GRAVITY = 10.5;
     const JUMP_VELOCITY = 5.6;
     const TERMINAL_VELOCITY = -18.0;
@@ -1153,7 +1213,6 @@ GAME_HTML = """
 
       resolveVerticalCollisions(dt);
 
-      // Animação do braço (movimento suave ao andar + golpe ao bater/quebrar/colocar)
       let swingPitch = 0;
       let swingYaw = 0;
       let swingZ = 0;
