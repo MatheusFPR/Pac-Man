@@ -114,7 +114,6 @@ GAME_HTML = """
       height: 100%;
       background: #4ade80;
     }
-    /* Área inferior: Vida + Fome acima da Hotbar */
     #bottom-ui {
       position: absolute;
       bottom: 14px;
@@ -235,7 +234,6 @@ GAME_HTML = """
       margin-top: 2px;
       font-weight: 600;
     }
-    /* Inventário */
     #inventory-overlay {
       position: absolute;
       inset: 0;
@@ -370,7 +368,6 @@ GAME_HTML = """
     const inventoryGrid = document.getElementById("inventory-grid");
     const closeInvBtn = document.getElementById("close-inv-btn");
 
-    // Estado de Vida e Fome (0 a 20, onde 2 = 1 ícone cheio)
     const MAX_HEALTH = 20;
     const MAX_HUNGER = 20;
     let health = 20;
@@ -378,7 +375,6 @@ GAME_HTML = """
     let hungerDrainAccum = 0;
 
     function makeHeartCanvas(state) {
-      // state: "full" | "half" | "empty"
       const c = document.createElement("canvas");
       c.width = 9;
       c.height = 9;
@@ -396,7 +392,6 @@ GAME_HTML = """
         "000000000"
       ];
 
-      // Contorno escuro
       ctx.fillStyle = "#111827";
       for (let y = 0; y < shape.length; y++) {
         for (let x = 0; x < 8; x++) {
@@ -406,7 +401,6 @@ GAME_HTML = """
         }
       }
 
-      // Preenchimento interno
       for (let y = 1; y < 6; y++) {
         for (let x = 1; x < 7; x++) {
           if (shape[y][x] !== "1") continue;
@@ -430,7 +424,6 @@ GAME_HTML = """
     }
 
     function makeHungerCanvas(state) {
-      // Ícone quadriculado de coxa de carne (estilo Minecraft)
       const c = document.createElement("canvas");
       c.width = 9;
       c.height = 9;
@@ -461,7 +454,6 @@ GAME_HTML = """
               ctx.fillStyle = "#334155";
             }
           } else {
-            // Osso
             ctx.fillStyle = (state === "empty") ? "#475569" : (v === "5" ? "#f8fafc" : "#cbd5e1");
           }
           ctx.fillRect(x, y, 1, 1);
@@ -509,14 +501,13 @@ GAME_HTML = """
     };
 
     let hotbarIds = ["dirt", "wood", "stone", "grass", "chest", "lever"];
-    let selectedSlot = 0; // -1 significa mão vazia (desequipado)
+    let selectedSlot = 0;
     let inventoryOpen = false;
 
     function getItemMeta(id) {
       return ITEM_CATALOG.find((item) => item.id === id) || ITEM_CATALOG[0];
     }
 
-    // Cena e câmera
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x7dd3fc);
     scene.fog = new THREE.FogExp2(0x7dd3fc, 0.015);
@@ -542,7 +533,6 @@ GAME_HTML = """
     dirLight.castShadow = true;
     scene.add(dirLight);
 
-    // Texturas procedurais pixeladas
     function makePixelTexture(drawFn) {
       const c = document.createElement("canvas");
       c.width = 16;
@@ -655,7 +645,6 @@ GAME_HTML = """
       lever: new THREE.MeshLambertMaterial({ color: 0xef4444 })
     };
 
-    // Braço em primeira pessoa + bloco selecionado na mão
     const armPivot = new THREE.Group();
     armPivot.position.set(0.46, -0.36, -0.58);
 
@@ -1087,9 +1076,9 @@ GAME_HTML = """
     });
 
     const keys = {};
-    const GRAVITY = 10.5;
-    const JUMP_VELOCITY = 5.6;
-    const TERMINAL_VELOCITY = -18.0;
+    const GRAVITY = 16.5;
+    const JUMP_VELOCITY = 6.8;
+    const TERMINAL_VELOCITY = -24.0;
 
     let velY = 0;
     let grounded = false;
@@ -1405,7 +1394,6 @@ GAME_HTML = """
         resolveHorizontalCollisions("z");
         walkBobTime += dt * 9;
 
-        // Dreno bem lento da barra de fome ao explorar
         hungerDrainAccum += dt;
         if (hungerDrainAccum >= 22 && hunger > 0) {
           hungerDrainAccum = 0;
@@ -1414,13 +1402,13 @@ GAME_HTML = """
         }
       }
 
+      resolveVerticalCollisions(dt);
+
       if (keys["Space"] && grounded) {
         velY = JUMP_VELOCITY;
         grounded = false;
-        hungerDrainAccum += 0.8;
+        hungerDrainAccum += 0.6;
       }
-
-      resolveVerticalCollisions(dt);
 
       let swingPitch = 0;
       let swingYaw = 0;
@@ -1539,5 +1527,3 @@ GAME_HTML = """
 """
 
 components.html(GAME_HTML, height=670, scrolling=False)
-
-Se quiser adicionar comida (como maçãs que caem das folhas ou pão no inventário) para recuperar a barra de fome e os corações, é só pedir!
